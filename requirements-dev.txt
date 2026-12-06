@@ -1,0 +1,6 @@
+-r requirements.txt
+ipykernel
+matplotlib
+seaborn
+pytest
+ruff
