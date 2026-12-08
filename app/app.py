@@ -1,0 +1,446 @@
+"""
+Demo Streamlit: Clasificación multiclase de Iris con LDA
+Ejecutar:  streamlit run app.py
+Dependencias: pip install streamlit scikit-learn pandas numpy plotly
+Imágenes opcionales: assets/setosa.jpg, assets/versicolor.jpg, assets/virginica.jpg
+"""
+import os
+
+import numpy as np
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
+from sklearn.datasets import load_iris
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+from sklearn.model_selection import cross_val_score, train_test_split
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import SVC
+
+# ----------------------------------------------------------------------------
+# Configuración general
+# ----------------------------------------------------------------------------
+st.set_page_config(page_title="Iris · Demo ML", page_icon="🌸", layout="wide")
+
+st.markdown(
+    """
+    <style>
+    .block-container {padding-top: 2rem;}
+    .hero {padding: 1.2rem 1.5rem; border-radius: 14px;
+           background: linear-gradient(120deg, #4b3f9e 0%, #7b5cd6 100%);
+           color: white; margin-bottom: 1rem;}
+    .hero h1 {margin: 0; font-size: 2rem; color: white;}
+    .hero p {margin: .3rem 0 0 0; opacity: .9;}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+FEATURES = [
+    "sepal length (cm)",
+    "sepal width (cm)",
+    "petal length (cm)",
+    "petal width (cm)",
+]
+LABELS_ES = {
+    "sepal length (cm)": "Largo del sépalo (cm)",
+    "sepal width (cm)": "Ancho del sépalo (cm)",
+    "petal length (cm)": "Largo del pétalo (cm)",
+    "petal width (cm)": "Ancho del pétalo (cm)",
+}
+COLORS = {"setosa": "#4C9F70", "versicolor": "#3D7EDB", "virginica": "#9B59B6"}
+
+SPECIES_INFO = {
+    "setosa": {
+        "emoji": "🌿",
+        "desc": (
+            "Iris setosa es la especie más fácil de distinguir: tiene pétalos "
+            "muy pequeños y sépalos relativamente anchos. Es resistente al frío "
+            "y crece en zonas húmedas del norte de Asia, Alaska y Canadá."
+        ),
+        "usos": [
+            "Ornamental: muy usada en jardinería por su resistencia al frío.",
+            "Uso tradicional: algunos pueblos del norte la emplearon en "
+            "remedios caseros (por ejemplo, cataplasmas de raíz).",
+            "Ecología: ayuda a estabilizar suelos húmedos.",
+        ],
+    },
+    "versicolor": {
+        "emoji": "💙",
+        "desc": (
+            "Iris versicolor (lirio azul) es nativa del este de Norteamérica y "
+            "crece en pantanos y orillas. Sus medidas están entre setosa y "
+            "virginica, y se solapa un poco con esta última."
+        ),
+        "usos": [
+            "Medicina tradicional: el rizoma fue usado históricamente como "
+            "diurético y laxante por pueblos originarios.",
+            "Ornamental: jardines de agua y humedales.",
+            "Fitorremediación: ayuda a filtrar nutrientes en humedales.",
+        ],
+    },
+    "virginica": {
+        "emoji": "💜",
+        "desc": (
+            "Iris virginica es la de mayor tamaño del trío, con pétalos y "
+            "sépalos largos. Habita humedales del este de Estados Unidos."
+        ),
+        "usos": [
+            "Ornamental: apreciada por sus flores grandes y violáceas.",
+            "Restauración de humedales y control de erosión.",
+            "Uso tradicional limitado; el rizoma puede ser irritante.",
+        ],
+    },
+}
+HEALTH_NOTE = (
+    "⚠️ Información de carácter cultural y divulgativo. Muchas partes de los "
+    "iris son tóxicas: no es consejo médico ni una recomendación de consumo."
+)
+
+
+# ----------------------------------------------------------------------------
+# Datos y modelo (cacheados)
+# ----------------------------------------------------------------------------
+@st.cache_data
+def load_data():
+    iris = load_iris(as_frame=True)
+    df = iris.frame.copy()
+    df["species"] = df["target"].map(dict(enumerate(iris.target_names)))
+    return df, list(iris.target_names)
+
+
+@st.cache_resource
+def train_model():
+    df, classes = load_data()
+    X, y = df[FEATURES], df["target"]
+    X_tr, X_te, y_tr, y_te = train_test_split(
+        X, y, test_size=0.2, stratify=y, random_state=42
+    )
+    lda = LinearDiscriminantAnalysis()
+    lda.fit(X_tr, y_tr)
+
+    # Comparación con otros modelos (validación cruzada de 5 folds sobre todo el set)
+    candidates = {
+        "LDA": LinearDiscriminantAnalysis(),
+        "Regresión logística": make_pipeline(StandardScaler(), LogisticRegression(max_iter=500)),
+        "KNN (k=5)": make_pipeline(StandardScaler(), KNeighborsClassifier(5)),
+        "SVM (RBF)": make_pipeline(StandardScaler(), SVC()),
+        "Random Forest": RandomForestClassifier(random_state=42),
+    }
+    rows = []
+    for name, mdl in candidates.items():
+        scores = cross_val_score(mdl, X, y, cv=5)
+        rows.append({"Modelo": name, "Accuracy medio (CV)": scores.mean(), "Desv. estándar": scores.std()})
+    comparison = pd.DataFrame(rows).sort_values("Accuracy medio (CV)", ascending=False)
+
+    return {
+        "lda": lda,
+        "X_te": X_te,
+        "y_te": y_te,
+        "y_pred": lda.predict(X_te),
+        "comparison": comparison,
+        "classes": classes,
+        "ranges": (X.min(), X.max()),
+    }
+
+
+df, CLASSES = load_data()
+M = train_model()
+lda = M["lda"]
+
+
+def show_species_image(species: str):
+    path = os.path.join("assets", f"{species}.jpg")
+    if os.path.exists(path):
+        st.image(path, use_container_width=True, caption=f"Iris {species}")
+    else:
+        st.markdown(
+            f"<div style='font-size:7rem;text-align:center'>{SPECIES_INFO[species]['emoji']}</div>",
+            unsafe_allow_html=True,
+        )
+        st.caption("Agrega assets/<especie>.jpg para mostrar una foto real.")
+
+
+# ----------------------------------------------------------------------------
+# Sidebar: entradas
+# ----------------------------------------------------------------------------
+PRESETS = {
+    "— Manual —": None,
+    "Ejemplo típico: setosa": [5.0, 3.4, 1.5, 0.2],
+    "Ejemplo típico: versicolor": [5.9, 2.8, 4.3, 1.3],
+    "Ejemplo típico: virginica": [6.6, 3.0, 5.6, 2.0],
+    "Caso difícil (zona de solape)": [6.0, 2.9, 4.9, 1.6],
+}
+DEFAULTS = {FEATURES[0]: 5.8, FEATURES[1]: 3.0, FEATURES[2]: 4.3, FEATURES[3]: 1.3}
+for k, v in DEFAULTS.items():
+    st.session_state.setdefault(k, v)
+
+
+def apply_preset():
+    vals = PRESETS[st.session_state["preset"]]
+    if vals:
+        for f, v in zip(FEATURES, vals):
+            st.session_state[f] = v
+
+
+with st.sidebar:
+    st.header("🌸 Medidas de la flor")
+    st.selectbox("Cargar un ejemplo", list(PRESETS), key="preset", on_change=apply_preset)
+    for f in FEATURES:
+        lo, hi = float(df[f].min()) - 1.0, float(df[f].max()) + 1.5
+        st.slider(LABELS_ES[f], max(0.1, round(lo, 1)), round(hi, 1), key=f, step=0.1)
+    predict = st.button("🔮 Predecir especie", type="primary", use_container_width=True)
+    st.divider()
+    st.caption("Modelo: LDA · Dataset: Iris (150 muestras, 3 clases)")
+
+if predict:
+    st.session_state["has_pred"] = True
+
+x_new = pd.DataFrame([[st.session_state[f] for f in FEATURES]], columns=FEATURES)
+
+# ----------------------------------------------------------------------------
+# Encabezado
+# ----------------------------------------------------------------------------
+st.markdown(
+    """
+    <div class="hero">
+      <h1>🌸 Clasificador de Iris</h1>
+      <p>Clasificación multiclase con Análisis Discriminante Lineal (LDA)</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+tab_pred, tab_batch, tab_data, tab_lda, tab_perf, tab_proj = st.tabs(
+    ["🔮 Predicción", "📂 Predicción por lote", "📊 Exploración", "🧠 Algoritmo LDA",
+     "📈 Rendimiento", "📘 Proyecto"]
+)
+
+# ----------------------------------------------------------------------------
+# TAB 1: Predicción
+# ----------------------------------------------------------------------------
+with tab_pred:
+    if not st.session_state.get("has_pred"):
+        st.info("👈 Ingresa las medidas en la barra lateral y presiona **Predecir especie**.")
+    else:
+        proba = lda.predict_proba(x_new)[0]
+        idx = int(np.argmax(proba))
+        species = CLASSES[idx]
+        conf = proba[idx]
+
+        # Alertas de calidad de la predicción
+        lo, hi = M["ranges"]
+        out = [LABELS_ES[f] for f in FEATURES if not (lo[f] <= x_new[f].iloc[0] <= hi[f])]
+        if out:
+            st.warning("Valores fuera del rango visto en entrenamiento: " + ", ".join(out)
+                       + ". La predicción puede ser poco fiable (extrapolación).")
+        if conf < 0.80:
+            st.warning(f"Confianza moderada ({conf:.0%}): la flor está en una zona de solape entre clases.")
+
+        c1, c2, c3 = st.columns([1, 1.3, 1.5])
+        with c1:
+            st.metric("Especie predicha", f"Iris {species}")
+            st.metric("Confianza", f"{conf:.1%}")
+            show_species_image(species)
+        with c2:
+            info = SPECIES_INFO[species]
+            st.subheader(f"Iris {species} {info['emoji']}")
+            st.write(info["desc"])
+            st.markdown("**Usos**")
+            for u in info["usos"]:
+                st.markdown(f"- {u}")
+            st.caption(HEALTH_NOTE)
+        with c3:
+            st.subheader("Probabilidades")
+            pdf = pd.DataFrame({"Especie": CLASSES, "Probabilidad": proba})
+            fig = px.bar(pdf, x="Probabilidad", y="Especie", orientation="h",
+                         color="Especie", color_discrete_map=COLORS, text=pdf["Probabilidad"].map("{:.1%}".format))
+            fig.update_layout(showlegend=False, xaxis_range=[0, 1], height=260,
+                              margin=dict(l=0, r=0, t=10, b=0))
+            st.plotly_chart(fig, use_container_width=True)
+
+        st.subheader("¿Dónde cae tu flor respecto al dataset?")
+        Z = lda.transform(df[FEATURES])
+        zdf = pd.DataFrame(Z, columns=["LD1", "LD2"]); zdf["Especie"] = df["species"]
+        zn = lda.transform(x_new)
+        fig2 = px.scatter(zdf, x="LD1", y="LD2", color="Especie", color_discrete_map=COLORS, opacity=0.7)
+        fig2.add_trace(go.Scatter(x=[zn[0, 0]], y=[zn[0, 1]], mode="markers", name="Tu flor",
+                                  marker=dict(size=18, symbol="star", color="black",
+                                              line=dict(width=2, color="white"))))
+        fig2.update_layout(height=420, margin=dict(l=0, r=0, t=10, b=0))
+        st.plotly_chart(fig2, use_container_width=True)
+        st.caption("Proyección de las 4 medidas a 2 ejes discriminantes (LD1, LD2). "
+                   "Cuanto más lejos está tu flor de las otras nubes, más segura es la predicción.")
+
+        with st.expander("🎓 Explicación corta para un trainee"):
+            st.write("LDA toma las 4 medidas y las 'aplasta' en 2 ejes elegidos para separar lo mejor "
+                     "posible las 3 especies. Tu flor se ubica en ese mapa y el modelo calcula a qué "
+                     "nube está más cerca: eso se traduce en las probabilidades que ves arriba.")
+
+# ----------------------------------------------------------------------------
+# TAB 2: Lote
+# ----------------------------------------------------------------------------
+with tab_batch:
+    st.subheader("Predicción por lote (CSV)")
+    st.write("Sube un CSV con las columnas: " + ", ".join(f"`{f}`" for f in FEATURES))
+    template = df[FEATURES].head(5).to_csv(index=False).encode()
+    st.download_button("⬇️ Descargar plantilla", template, "plantilla_iris.csv", "text/csv")
+    up = st.file_uploader("Archivo CSV", type="csv")
+    if up:
+        try:
+            bdf = pd.read_csv(up)
+            missing = [f for f in FEATURES if f not in bdf.columns]
+            if missing:
+                st.error(f"Faltan columnas: {missing}")
+            else:
+                P = lda.predict_proba(bdf[FEATURES])
+                bdf["predicción"] = [CLASSES[i] for i in P.argmax(1)]
+                bdf["confianza"] = P.max(1).round(3)
+                st.dataframe(bdf, use_container_width=True)
+                st.download_button("⬇️ Descargar resultados", bdf.to_csv(index=False).encode(),
+                                   "resultados_iris.csv", "text/csv")
+        except Exception as e:
+            st.error(f"No se pudo procesar el archivo: {e}")
+
+# ----------------------------------------------------------------------------
+# TAB 3: Exploración
+# ----------------------------------------------------------------------------
+with tab_data:
+    st.subheader("Exploración del dataset")
+    a, b = st.columns(2)
+    xf = a.selectbox("Eje X", FEATURES, index=2, format_func=LABELS_ES.get)
+    yf = b.selectbox("Eje Y", FEATURES, index=3, format_func=LABELS_ES.get)
+    fig = px.scatter(df, x=xf, y=yf, color="species", color_discrete_map=COLORS,
+                     labels=LABELS_ES | {"species": "Especie"})
+    fig.add_trace(go.Scatter(x=x_new[xf], y=x_new[yf], mode="markers", name="Tu flor",
+                             marker=dict(size=16, symbol="star", color="black")))
+    st.plotly_chart(fig, use_container_width=True)
+
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown("**Distribución por variable**")
+        vf = st.selectbox("Variable", FEATURES, format_func=LABELS_ES.get, key="vf")
+        st.plotly_chart(px.box(df, x="species", y=vf, color="species", color_discrete_map=COLORS),
+                        use_container_width=True)
+    with c2:
+        st.markdown("**Correlaciones**")
+        st.plotly_chart(px.imshow(df[FEATURES].corr().round(2), text_auto=True,
+                                  color_continuous_scale="RdBu_r", zmin=-1, zmax=1),
+                        use_container_width=True)
+    with st.expander("Ver datos y estadísticas"):
+        st.dataframe(df.drop(columns="target").describe().T, use_container_width=True)
+
+# ----------------------------------------------------------------------------
+# TAB 4: Algoritmo LDA
+# ----------------------------------------------------------------------------
+with tab_lda:
+    st.subheader("Análisis Discriminante Lineal (LDA)")
+    st.markdown(
+        """
+        LDA es un algoritmo **supervisado** que busca los ejes en los que las clases quedan
+        **lo más separadas posible entre sí** y **lo más compactas posible por dentro**.
+
+        **Cómo funciona, paso a paso**
+        1. Calcula la **media de cada clase** y la media global.
+        2. Mide la dispersión **entre clases** ($S_B$) y **dentro de cada clase** ($S_W$).
+        3. Busca las direcciones $w$ que maximizan el cociente entre ambas:
+        """
+    )
+    st.latex(r"J(w)=\frac{w^{T}S_B\,w}{w^{T}S_W\,w}\quad\Rightarrow\quad S_W^{-1}S_B\,w=\lambda w")
+    st.markdown(
+        """
+        4. Con $K$ clases se obtienen como máximo $K-1$ ejes (aquí, **2**).
+        5. Para clasificar, asume que cada clase es una **gaussiana** con la **misma covarianza**
+           y aplica la **regla de Bayes** para obtener las probabilidades.
+
+        **Supuestos:** normalidad aproximada por clase, covarianzas similares, variables no
+        perfectamente colineales.  
+        **Ventajas:** rápido, interpretable, funciona muy bien con pocos datos, además reduce dimensionalidad.  
+        **Limitaciones:** fronteras solo lineales; sensible a outliers y a la violación de supuestos.
+        """
+    )
+    ev = lda.explained_variance_ratio_
+    fig = px.bar(x=["LD1", "LD2"], y=ev, text=[f"{v:.1%}" for v in ev],
+                 labels={"x": "Eje discriminante", "y": "Varianza explicada"})
+    fig.update_layout(height=300)
+    st.plotly_chart(fig, use_container_width=True)
+    st.caption("LD1 concentra casi toda la capacidad de separación entre especies.")
+
+    with st.expander("🎓 Explicación corta para un trainee"):
+        st.write("Imagina 3 nubes de puntos mezcladas. LDA busca el ángulo desde el que, al "
+                 "mirarlas, se ven más separadas. Luego clasifica según qué nube queda más cerca.")
+
+# ----------------------------------------------------------------------------
+# TAB 5: Rendimiento
+# ----------------------------------------------------------------------------
+with tab_perf:
+    st.subheader("Rendimiento del modelo (hold-out 20 %)")
+    acc = accuracy_score(M["y_te"], M["y_pred"])
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Accuracy (test)", f"{acc:.1%}")
+    k2.metric("Muestras de test", len(M["y_te"]))
+    k3.metric("Mejor modelo (CV)", M["comparison"].iloc[0]["Modelo"])
+
+    c1, c2 = st.columns(2)
+    with c1:
+        cm = confusion_matrix(M["y_te"], M["y_pred"])
+        st.plotly_chart(px.imshow(cm, x=CLASSES, y=CLASSES, text_auto=True,
+                                  color_continuous_scale="Purples",
+                                  labels=dict(x="Predicho", y="Real"), title="Matriz de confusión"),
+                        use_container_width=True)
+    with c2:
+        rep = pd.DataFrame(classification_report(M["y_te"], M["y_pred"], target_names=CLASSES,
+                                                 output_dict=True)).T.round(3)
+        st.markdown("**Precision / Recall / F1**")
+        st.dataframe(rep, use_container_width=True)
+
+    st.markdown("**Comparación contra otros modelos (validación cruzada, 5 folds)**")
+    comp = M["comparison"]
+    st.plotly_chart(px.bar(comp, x="Modelo", y="Accuracy medio (CV)", error_y="Desv. estándar",
+                           text=comp["Accuracy medio (CV)"].map("{:.1%}".format)).update_yaxes(range=[0.8, 1.0]),
+                    use_container_width=True)
+    st.caption("Iris es un dataset pequeño y 'fácil': con 30 muestras de test, un solo error "
+               "mueve el accuracy ~3 puntos. Por eso usamos también validación cruzada.")
+
+# ----------------------------------------------------------------------------
+# TAB 6: Proyecto
+# ----------------------------------------------------------------------------
+with tab_proj:
+    st.subheader("Descripción del proyecto")
+    st.markdown(
+        """
+        **Objetivo:** clasificar flores Iris en *setosa*, *versicolor* o *virginica* a partir de
+        4 medidas morfológicas.
+
+        **Dataset:** Iris de Fisher (1936): 150 muestras, 50 por clase, 4 variables numéricas.
+
+        **Pipeline:** carga → exploración → split estratificado 80/20 → entrenamiento de LDA →
+        evaluación (hold-out + CV) → comparación con otros modelos → despliegue en Streamlit.
+
+        **Stack:** Python · scikit-learn · pandas · Plotly · Streamlit.
+        """
+    )
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown("**Model card**")
+        st.table(pd.DataFrame({
+            "Campo": ["Modelo", "Tipo de tarea", "Entradas", "Salidas", "Datos de entrenamiento"],
+            "Detalle": ["LinearDiscriminantAnalysis (sklearn)", "Clasificación multiclase",
+                        "4 medidas en cm", "Clase + probabilidades", "120 muestras (80 %)"],
+        }).set_index("Campo"))
+    with c2:
+        st.markdown("**Limitaciones y uso responsable**")
+        st.markdown(
+            "- Solo conoce 3 especies: cualquier otra flor será forzada a una de ellas.\n"
+            "- Dataset pequeño y de laboratorio; no generaliza a fotos ni a otras poblaciones.\n"
+            "- Es una demo educativa, no una herramienta de identificación botánica."
+        )
+
+    with st.expander("🎓 Explicación corta para un trainee"):
+        st.write("Iris es el 'Hola mundo' del ML. Lo importante de esta demo no es la flor, "
+                 "sino ver el flujo completo: datos → modelo → evaluación → app usable.")
