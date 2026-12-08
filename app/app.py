@@ -166,6 +166,91 @@ def show_species_image(species: str):
         st.caption("Agrega assets/<especie>.jpg para mostrar una foto real.")
 
 
+@st.cache_data
+def build_lda_animation():
+    """Animación didáctica: gira un 'ángulo de mirada' y mide qué tan separadas quedan las especies.
+    Usa solo 2 variables (pétalo) para que se vea en 2D; el modelo real usa las 4."""
+    from plotly.subplots import make_subplots
+
+    cols = ["petal length (cm)", "petal width (cm)"]
+    Xc = df[cols].to_numpy() - df[cols].to_numpy().mean(axis=0)
+    sp = df["species"].to_numpy()
+    angles = np.arange(0, 180, 5)
+
+    def fisher(theta):
+        w = np.array([np.cos(np.radians(theta)), np.sin(np.radians(theta))])
+        p = Xc @ w
+        m = p.mean()
+        between = sum((sp == c).sum() * (p[sp == c].mean() - m) ** 2 for c in CLASSES)
+        within = sum(((p[sp == c] - p[sp == c].mean()) ** 2).sum() for c in CLASSES)
+        return between / within
+
+    J = np.array([fisher(a) for a in angles])
+    best = int(np.argmax(J))
+    L = float(np.abs(Xc).max()) * 1.15
+
+    def frame_traces(i):
+        t = np.radians(angles[i])
+        w = np.array([np.cos(t), np.sin(t)])
+        proj = Xc @ w
+        out = [go.Scatter(x=[-L * w[0], L * w[0]], y=[-L * w[1], L * w[1]], mode="lines",
+                          line=dict(color="black", width=3), showlegend=False, hoverinfo="skip")]
+        for c in CLASSES:
+            m = sp == c
+            out.append(go.Scatter(x=proj[m] * w[0], y=proj[m] * w[1], mode="markers",
+                                  marker=dict(size=7, color=COLORS[c]), showlegend=False,
+                                  hoverinfo="skip"))
+        return out, go.Scatter(x=[angles[i]], y=[J[i]], mode="markers",
+                               marker=dict(size=14, color="black"), showlegend=False,
+                               hoverinfo="skip")
+
+    fig = make_subplots(rows=1, cols=2, column_widths=[0.58, 0.42],
+                        subplot_titles=("Mirando las flores desde un ángulo",
+                                        "¿Qué tan separadas quedan las especies?"))
+    # 0-2: puntos originales (fijos, tenues)
+    for c in CLASSES:
+        m = sp == c
+        fig.add_trace(go.Scatter(x=Xc[m, 0], y=Xc[m, 1], mode="markers", name=f"Iris {c}",
+                                 marker=dict(size=6, color=COLORS[c], opacity=0.25)), row=1, col=1)
+    # 3-6: línea y puntos proyectados (animados)
+    left0, marker0 = frame_traces(0)
+    for tr in left0:
+        fig.add_trace(tr, row=1, col=1)
+    # 7: curva de separación (fija)  ·  8: marcador actual (animado)
+    fig.add_trace(go.Scatter(x=angles, y=J, mode="lines", line=dict(color="#7b5cd6", width=3),
+                             showlegend=False, hovertemplate="%{x}°: %{y:.1f}<extra></extra>"), row=1, col=2)
+    fig.add_trace(marker0, row=1, col=2)
+    fig.add_annotation(x=angles[best], y=J[best], xref="x2", yref="y2", text=f"Mejor ángulo ≈ {angles[best]}°",
+                       showarrow=True, arrowhead=2, ax=-40, ay=-40, font=dict(size=12))
+
+    frames = []
+    for i in range(len(angles)):
+        left, mk = frame_traces(i)
+        frames.append(go.Frame(name=f"f{i}", data=left + [mk], traces=[3, 4, 5, 6, 8]))
+    fig.frames = frames
+
+    fig.update_xaxes(range=[-L, L], showgrid=False, zeroline=False, showticklabels=False, row=1, col=1)
+    fig.update_yaxes(range=[-L, L], showgrid=False, zeroline=False, showticklabels=False,
+                     scaleanchor="x", scaleratio=1, row=1, col=1)
+    fig.update_xaxes(title_text="Ángulo de mirada (°)", row=1, col=2)
+    fig.update_yaxes(title_text="Separación (más alto = mejor)", range=[0, float(J.max()) * 1.2], row=1, col=2)
+
+    anim = lambda dur: {"frame": {"duration": dur, "redraw": True}, "mode": "immediate",
+                        "transition": {"duration": 0}}
+    fig.update_layout(
+        height=470, margin=dict(l=0, r=0, t=50, b=70),
+        legend=dict(orientation="h", y=-0.28, x=0),
+        updatemenus=[dict(type="buttons", direction="left", x=0.0, y=-0.12, xanchor="left", yanchor="top",
+                          buttons=[dict(label="▶ Reproducir", method="animate",
+                                        args=[None, {**anim(180), "fromcurrent": True}]),
+                                   dict(label="⏸ Pausa", method="animate", args=[[None], anim(0)])])],
+        sliders=[dict(x=0.25, y=-0.1, len=0.75, currentvalue=dict(prefix="Ángulo: "),
+                      steps=[dict(label=f"{a}°", method="animate", args=[[f"f{i}"], anim(0)])
+                             for i, a in enumerate(angles)])],
+    )
+    return fig
+
+
 # ----------------------------------------------------------------------------
 # Sidebar: entradas
 # ----------------------------------------------------------------------------
@@ -216,8 +301,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-tab_pred, tab_batch, tab_data, tab_lda, tab_perf, tab_proj = st.tabs(
-    ["🔮 Predicción", "📂 Predicción por lote", "📊 Exploración", "🧠 Algoritmo LDA",
+tab_pred, tab_data, tab_lda, tab_perf, tab_proj = st.tabs(
+    ["🔮 Predicción",  "📊 Exploración", "🧠 Algoritmo LDA",
      "📈 Rendimiento", "📘 Proyecto"]
 )
 
@@ -282,33 +367,10 @@ with tab_pred:
                      "posible las 3 especies. Tu flor se ubica en ese mapa y el modelo calcula a qué "
                      "nube está más cerca: eso se traduce en las probabilidades que ves arriba.")
 
-# ----------------------------------------------------------------------------
-# TAB 2: Lote
-# ----------------------------------------------------------------------------
-with tab_batch:
-    st.subheader("Predicción por lote (CSV)")
-    st.write("Sube un CSV con las columnas: " + ", ".join(f"`{f}`" for f in FEATURES))
-    template = df[FEATURES].head(5).to_csv(index=False).encode()
-    st.download_button("⬇️ Descargar plantilla", template, "plantilla_iris.csv", "text/csv")
-    up = st.file_uploader("Archivo CSV", type="csv")
-    if up:
-        try:
-            bdf = pd.read_csv(up)
-            missing = [f for f in FEATURES if f not in bdf.columns]
-            if missing:
-                st.error(f"Faltan columnas: {missing}")
-            else:
-                P = lda.predict_proba(bdf[FEATURES])
-                bdf["predicción"] = [CLASSES[i] for i in P.argmax(1)]
-                bdf["confianza"] = P.max(1).round(3)
-                st.dataframe(bdf, use_container_width=True)
-                st.download_button("⬇️ Descargar resultados", bdf.to_csv(index=False).encode(),
-                                   "resultados_iris.csv", "text/csv")
-        except Exception as e:
-            st.error(f"No se pudo procesar el archivo: {e}")
+
 
 # ----------------------------------------------------------------------------
-# TAB 3: Exploración
+# TAB 2: Exploración
 # ----------------------------------------------------------------------------
 with tab_data:
     st.subheader("Exploración del dataset")
@@ -336,47 +398,110 @@ with tab_data:
         st.dataframe(df.drop(columns="target").describe().T, use_container_width=True)
 
 # ----------------------------------------------------------------------------
-# TAB 4: Algoritmo LDA
+# TAB 3: Algoritmo LDA
 # ----------------------------------------------------------------------------
 with tab_lda:
-    st.subheader("Análisis Discriminante Lineal (LDA)")
-    st.markdown(
-        """
-        LDA es un algoritmo **supervisado** que busca los ejes en los que las clases quedan
-        **lo más separadas posible entre sí** y **lo más compactas posible por dentro**.
+    lda_cv = M["comparison"].loc[M["comparison"]["Modelo"] == "LDA", "Accuracy medio (CV)"].iloc[0]
 
-        **Cómo funciona, paso a paso**
-        1. Calcula la **media de cada clase** y la media global.
-        2. Mide la dispersión **entre clases** ($S_B$) y **dentro de cada clase** ($S_W$).
-        3. Busca las direcciones $w$ que maximizan el cociente entre ambas:
-        """
+    st.subheader("🧠 El algoritmo seleccionado: Análisis Discriminante Lineal (LDA)")
+    st.success(
+        "✅ **LDA fue el algoritmo seleccionado para este proyecto.** Lo elegimos porque "
+        "logra una precisión excelente, es muy rápido y, sobre todo, se puede explicar "
+        "con claridad a cualquier persona."
     )
-    st.latex(r"J(w)=\frac{w^{T}S_B\,w}{w^{T}S_W\,w}\quad\Rightarrow\quad S_W^{-1}S_B\,w=\lambda w")
-    st.markdown(
-        """
-        4. Con $K$ clases se obtienen como máximo $K-1$ ejes (aquí, **2**).
-        5. Para clasificar, asume que cada clase es una **gaussiana** con la **misma covarianza**
-           y aplica la **regla de Bayes** para obtener las probabilidades.
 
-        **Supuestos:** normalidad aproximada por clase, covarianzas similares, variables no
-        perfectamente colineales.  
-        **Ventajas:** rápido, interpretable, funciona muy bien con pocos datos, además reduce dimensionalidad.  
-        **Limitaciones:** fronteras solo lineales; sensible a outliers y a la violación de supuestos.
-        """
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Precisión (validación cruzada)", f"{lda_cv:.1%}")
+    k2.metric("Tiempo de entrenamiento", "< 1 segundo")
+    k3.metric("Entrega probabilidades", "Sí ✅")
+
+    st.markdown("### En una frase")
+    st.info(
+        "LDA aprende **qué medidas distinguen a una especie de otra** y, con eso, "
+        "decide a cuál se parece más una flor nueva."
     )
-    ev = lda.explained_variance_ratio_
-    fig = px.bar(x=["LD1", "LD2"], y=ev, text=[f"{v:.1%}" for v in ev],
-                 labels={"x": "Eje discriminante", "y": "Varianza explicada"})
-    fig.update_layout(height=300)
-    st.plotly_chart(fig, use_container_width=True)
-    st.caption("LD1 concentra casi toda la capacidad de separación entre especies.")
+
+    st.markdown("### Una analogía cotidiana")
+    st.write(
+        "Imagina que un frutero mezcla manzanas, peras y naranjas y tú debes separarlas "
+        "mirando solo su tamaño y color. LDA hace algo parecido: encuentra la "
+        "**mejor forma de mirar los datos** para que cada grupo quede lo más separado "
+        "posible del resto. Después, cuando llega una flor nueva, la ubica en ese "
+        "'mapa' y revisa de qué grupo está más cerca."
+    )
+
+    st.markdown("### Míralo en acción")
+    st.plotly_chart(build_lda_animation(), use_container_width=True)
+    st.caption(
+        "Presiona ▶ Reproducir o mueve el control. Izquierda: la línea negra es el 'ángulo de mirada' "
+        "y los puntos sobre ella son las flores vistas desde ahí. Derecha: qué tan separadas quedan las "
+        "3 especies; LDA elige el ángulo donde esa curva alcanza su punto más alto. "
+        "(Por simplicidad se usan solo 2 medidas del pétalo; el modelo real usa las 4.)"
+    )
+
+    st.markdown("### Cómo funciona, en 4 pasos")
+    s1, s2, s3, s4 = st.columns(4)
+    with s1:
+        st.markdown("**1️⃣ Aprende de ejemplos**")
+        st.caption("Recibe 120 flores ya identificadas, con sus 4 medidas y su especie.")
+    with s2:
+        st.markdown("**2️⃣ Busca el mejor 'ángulo'**")
+        st.caption("Combina las 4 medidas en 2 ejes nuevos donde las especies se ven más separadas.")
+    with s3:
+        st.markdown("**3️⃣ Ubica la flor nueva**")
+        st.caption("Coloca la flor que ingresas en ese mapa, junto a las demás.")
+    with s4:
+        st.markdown("**4️⃣ Decide y da su confianza**")
+        st.caption("Elige la especie más cercana y calcula la probabilidad de cada una.")
+
+    st.markdown("### ¿Por qué lo elegimos?")
+    st.markdown(
+        "- **Muy buen desempeño:** acierta casi siempre en este problema, al nivel de modelos más complejos.\n"
+        "- **Fácil de explicar:** su lógica se puede visualizar (el mapa de la pestaña *Predicción*).\n"
+        "- **Rápido y liviano:** se entrena al instante y no necesita mucha infraestructura.\n"
+        "- **Funciona con pocos datos:** Iris tiene solo 150 muestras.\n"
+        "- **Da probabilidades:** no solo dice 'es setosa', también dice con qué seguridad."
+    )
+    st.caption(
+        "En la pestaña **Rendimiento** se compara LDA con otros 4 modelos. Varios rinden "
+        "parecido, por eso pesó también la simplicidad y la facilidad de explicarlo."
+    )
+
+    st.markdown("### Limitaciones (lo que hay que saber)")
+    st.markdown(
+        "- Solo traza **fronteras rectas** entre grupos; si los grupos estuvieran muy entrelazados, rendiría peor.\n"
+        "- Funciona mejor cuando los datos de cada grupo son parecidos en forma y dispersión.\n"
+        "- Los valores extremos o muy raros pueden afectarlo."
+    )
+
+    with st.expander("🔬 Detalle técnico (opcional)"):
+        st.markdown(
+            "LDA es un algoritmo **supervisado**. Busca las direcciones $w$ que maximizan la "
+            "separación **entre** clases ($S_B$) respecto a la dispersión **dentro** de cada "
+            "clase ($S_W$):"
+        )
+        st.latex(r"J(w)=\frac{w^{T}S_B\,w}{w^{T}S_W\,w}\quad\Rightarrow\quad S_W^{-1}S_B\,w=\lambda w")
+        st.markdown(
+            "Con $K$ clases se obtienen como máximo $K-1$ ejes (aquí, 2). Para clasificar, "
+            "asume que cada clase sigue una distribución gaussiana con la misma covarianza y "
+            "aplica la regla de Bayes para obtener las probabilidades."
+        )
+        ev = lda.explained_variance_ratio_
+        fig = px.bar(x=["LD1", "LD2"], y=ev, text=[f"{v:.1%}" for v in ev],
+                     labels={"x": "Eje discriminante", "y": "Capacidad de separación"})
+        fig.update_layout(height=280)
+        st.plotly_chart(fig, use_container_width=True)
+        st.caption("LD1 concentra casi toda la capacidad de separar las especies.")
 
     with st.expander("🎓 Explicación corta para un trainee"):
-        st.write("Imagina 3 nubes de puntos mezcladas. LDA busca el ángulo desde el que, al "
-                 "mirarlas, se ven más separadas. Luego clasifica según qué nube queda más cerca.")
+        st.write(
+            "LDA no 'memoriza' flores: aprende un mapa donde las 3 especies quedan separadas "
+            "y clasifica según la cercanía. Es un excelente primer modelo porque es simple, "
+            "rápido y te obliga a entender tus datos antes de usar algo más complejo."
+        )
 
 # ----------------------------------------------------------------------------
-# TAB 5: Rendimiento
+# TAB 4: Rendimiento
 # ----------------------------------------------------------------------------
 with tab_perf:
     st.subheader("Rendimiento del modelo (hold-out 20 %)")
@@ -408,7 +533,7 @@ with tab_perf:
                "mueve el accuracy ~3 puntos. Por eso usamos también validación cruzada.")
 
 # ----------------------------------------------------------------------------
-# TAB 6: Proyecto
+# TAB 5: Proyecto
 # ----------------------------------------------------------------------------
 with tab_proj:
     st.subheader("Descripción del proyecto")
