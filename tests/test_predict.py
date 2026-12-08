@@ -101,3 +101,60 @@ def test_non_numeric_values(valid_input):
 
     with pytest.raises(ValueError):
         validar_inputs(invalid_input)
+        
+        
+
+# TEST 8: rechazar valores NaN e infinitos
+@pytest.mark.parametrize("invalid_value", [np.nan, np.inf, -np.inf])
+def test_invalid_numeric_values(valid_input, invalid_value):
+
+    invalid_input = valid_input.copy()
+    invalid_input["longitud_sepalo"] = invalid_value
+
+    with pytest.raises(ValueError):
+        validar_inputs(invalid_input)
+
+
+# TEST 9: rechazar valores booleanos
+@pytest.mark.parametrize("invalid_value", [True, False])
+def test_boolean_values(valid_input, invalid_value):
+
+    invalid_input = valid_input.copy()
+    invalid_input["longitud_sepalo"] = invalid_value
+
+    with pytest.raises(ValueError):
+        validar_inputs(invalid_input)
+
+
+# TEST 10: rechazar entradas que no sean diccionarios
+@pytest.mark.parametrize(
+    "invalid_input",
+    [
+        "datos incorrectos",
+        [5.1, 3.5, 1.4, 0.2],
+        None
+    ]
+)
+def test_invalid_input_type(invalid_input):
+
+    with pytest.raises(TypeError):
+        validar_inputs(invalid_input)
+
+
+# TEST 11: comprobar coherencia entre especie e ID
+def test_prediction_class_consistency(artifacts, valid_input):
+
+    pipeline, encoder = artifacts
+
+    result = predecir_especies(
+        valid_input,
+        pipeline,
+        encoder
+    )
+
+    expected_species = encoder.inverse_transform(
+        [result["class_id"]]
+    )[0]
+
+    assert result["prediction"] == expected_species
+
