@@ -24,7 +24,7 @@ FEATURE_NAMES = [
 ]
 
 #Función para cargar los artefactos -------------
-def load_artifacts():
+def cargar_artefactos():
     """
     Carga el pipeline entrenado y el LabelEncoder.
 
@@ -48,7 +48,7 @@ def load_artifacts():
     return pipeline, encoder
 
 # Función para validar los datos ------------------
-def validate_input(input_data):
+def validar_inputs(input_data):
     """
     Valida que los datos recibidos contengan las cuatro features
     esperadas y que sus valores sean numéricos, finitos y positivos.
@@ -107,7 +107,7 @@ def validate_input(input_data):
 
 # Función principal de predicción -----------------------------------------
 
-def predict_species(input_data, pipeline, encoder):
+def predecir_especies(input_data, pipeline, encoder):
     """
     Realiza una predicción de especie Iris y devuelve
     la clase predicha junto con sus probabilidades.
@@ -122,7 +122,7 @@ def predict_species(input_data, pipeline, encoder):
     """
 
     # 1. Validar los datos
-    validated_data = validate_input(input_data)
+    validated_data = validar_inputs(input_data)
 
     # 2. Convertir los datos a DataFrame
     input_df = pd.DataFrame(
