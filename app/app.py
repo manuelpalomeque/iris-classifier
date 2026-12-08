@@ -1,5 +1,11 @@
 """
-Demo Streamlit: Clasificación multiclase de Iris con LDA
+app.py — Demo Streamlit integrada con TU modelo ya entrenado.
+
+Estructura esperada (misma carpeta):
+    app.py        <- este archivo (solo UI)
+    predict.py    <- tu lógica: cargar_artefactos() y predecir_especies()
+    (tus artefactos: pipeline + encoder, los que cargue predict.py)
+
 Ejecutar:  streamlit run app.py
 Dependencias: pip install streamlit scikit-learn pandas numpy plotly
 Imágenes opcionales: assets/setosa.jpg, assets/versicolor.jpg, assets/virginica.jpg
@@ -11,18 +17,25 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+from sklearn.base import clone
 from sklearn.datasets import load_iris
-from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
-from sklearn.model_selection import cross_val_score, train_test_split
+from sklearn.model_selection import StratifiedKFold, cross_val_predict, cross_val_score
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
-from src.predict import load_artifacts, predict_species
+# Compatibilidad entre versiones de Streamlit: use_container_width fue reemplazado por width="stretch"
+from packaging.version import Version
+
+STRETCH = ({"width": "stretch"} if Version(st.__version__) >= Version("1.50.0")
+           else {"use_container_width": True})
+
+# >>> Tu lógica de negocio: la UI NO entrena ni calcula probabilidades por su cuenta
+from predict import cargar_artefactos, predecir_especies
 
 # ----------------------------------------------------------------------------
 # Configuración general
@@ -105,30 +118,89 @@ HEALTH_NOTE = (
 )
 
 
+# Claves que espera TU predecir_especies (mismo orden que FEATURES)
+MODEL_KEYS = ["longitud_sepalo", "ancho_sepalo", "longitud_petalo", "ancho_petalo"]
+CLASSES = ["setosa", "versicolor", "virginica"]
+GENERIC_INFO = {
+    "emoji": "🌸",
+    "desc": "Especie sin ficha descriptiva en esta demo.",
+    "usos": ["Sin información disponible."],
+}
+
+
+def norm(name) -> str:
+    """'Iris-setosa' / 'Iris setosa' / 'setosa' -> 'setosa' (para colores y fichas)."""
+    return str(name).lower().replace("iris-", "").replace("iris ", "").strip()
+
+
 # ----------------------------------------------------------------------------
-# Datos y modelo (cacheados)
+# Modelo entrenado (tu lógica en predict.py)
+# ----------------------------------------------------------------------------
+@st.cache_resource
+def get_model():
+    """Carga pipeline y encoder una sola vez (usa tu cargar_artefactos)."""
+    return cargar_artefactos()
+
+
+try:
+    pipeline, encoder = get_model()
+except Exception as err:  # artefactos ausentes, versión de sklearn distinta, etc.
+    st.error(f"No se pudieron cargar los artefactos del modelo: {err}")
+    st.stop()
+
+LDA_NAME = "LDA (tu pipeline)"
+FINAL_STEP = pipeline[-1] if hasattr(pipeline, "steps") else pipeline
+
+
+# ----------------------------------------------------------------------------
+# Datos de referencia (solo para gráficos; NO para entrenar)
 # ----------------------------------------------------------------------------
 @st.cache_data
 def load_data():
     iris = load_iris(as_frame=True)
-    df = iris.frame.copy()
-    df["species"] = df["target"].map(dict(enumerate(iris.target_names)))
-    return df, list(iris.target_names)
+    d = iris.frame.copy()
+    d["species"] = d["target"].map(dict(enumerate(iris.target_names)))
+    return d
 
 
-@st.cache_resource
-def train_model():
-    df, classes = load_data()
-    X, y = df[FEATURES], df["target"]
-    X_tr, X_te, y_tr, y_te = train_test_split(
-        X, y, test_size=0.2, stratify=y, random_state=42
-    )
-    lda = LinearDiscriminantAnalysis()
-    lda.fit(X_tr, y_tr)
+df = load_data()
+RANGES = (df[FEATURES].min(), df[FEATURES].max())
 
-    # Comparación con otros modelos (validación cruzada de 5 folds sobre todo el set)
+
+def as_model_input(values):
+    """Convierte valores (n, 4) al formato con el que se entrenó tu pipeline."""
+    arr = np.asarray(values, dtype=float).reshape(-1, 4)
+    names = getattr(pipeline, "feature_names_in_", None)
+    return pd.DataFrame(arr, columns=list(names)) if names is not None else arr
+
+
+def project_2d(values):
+    """Proyecta a los ejes discriminantes usando los pasos de TU pipeline."""
+    X = as_model_input(values)
+    steps = getattr(pipeline, "steps", [])
+    Xs = pipeline[:-1].transform(X) if len(steps) > 1 else X
+    return FINAL_STEP.transform(Xs)
+
+
+@st.cache_data
+def reference_projection():
+    """Proyección 2D de las 150 flores (None si el pipeline no permite proyectar)."""
+    try:
+        Z = project_2d(df[FEATURES].to_numpy())
+        return Z if Z.shape[1] >= 2 else None
+    except Exception:
+        return None
+
+
+@st.cache_data
+def evaluate():
+    """Validación cruzada: reentrena COPIAS (clone) de tu pipeline en cada fold,
+    así nunca se evalúa con datos vistos en el entrenamiento."""
+    X = as_model_input(df[FEATURES].to_numpy())
+    y = df["species"].to_numpy()
+    cv = StratifiedKFold(5, shuffle=True, random_state=42)
     candidates = {
-        "LDA": LinearDiscriminantAnalysis(),
+        LDA_NAME: clone(pipeline),
         "Regresión logística": make_pipeline(StandardScaler(), LogisticRegression(max_iter=500)),
         "KNN (k=5)": make_pipeline(StandardScaler(), KNeighborsClassifier(5)),
         "SVM (RBF)": make_pipeline(StandardScaler(), SVC()),
@@ -136,30 +208,23 @@ def train_model():
     }
     rows = []
     for name, mdl in candidates.items():
-        scores = cross_val_score(mdl, X, y, cv=5)
-        rows.append({"Modelo": name, "Accuracy medio (CV)": scores.mean(), "Desv. estándar": scores.std()})
+        s = cross_val_score(mdl, X, y, cv=cv)
+        rows.append({"Modelo": name, "Accuracy medio (CV)": s.mean(), "Desv. estándar": s.std()})
     comparison = pd.DataFrame(rows).sort_values("Accuracy medio (CV)", ascending=False)
-
-    return {
-        "lda": lda,
-        "X_te": X_te,
-        "y_te": y_te,
-        "y_pred": lda.predict(X_te),
-        "comparison": comparison,
-        "classes": classes,
-        "ranges": (X.min(), X.max()),
-    }
+    y_pred = cross_val_predict(clone(pipeline), X, y, cv=cv)
+    return {"comparison": comparison, "y_true": y, "y_pred": y_pred}
 
 
-df, CLASSES = load_data()
-M = train_model()
-lda = M["lda"]
+try:
+    EVAL, EVAL_ERR = evaluate(), None
+except Exception as err:
+    EVAL, EVAL_ERR = None, str(err)
 
 
 def show_species_image(species: str):
     path = os.path.join("assets", f"{species}.jpg")
     if os.path.exists(path):
-        st.image(path, use_container_width=True, caption=f"Iris {species}")
+        st.image(path, **STRETCH, caption=f"Iris {species}")
     else:
         st.markdown(
             f"<div style='font-size:7rem;text-align:center'>{SPECIES_INFO[species]['emoji']}</div>",
@@ -281,13 +346,24 @@ with st.sidebar:
     for f in FEATURES:
         lo, hi = float(df[f].min()) - 1.0, float(df[f].max()) + 1.5
         st.slider(LABELS_ES[f], max(0.1, round(lo, 1)), round(hi, 1), key=f, step=0.1)
-    predict = st.button("🔮 Predecir especie", type="primary", use_container_width=True)
+    predict = st.button("🔮 Predecir especie", type="primary", **STRETCH)
     st.divider()
-    st.caption("Modelo: LDA · Dataset: Iris (150 muestras, 3 clases)")
+    st.caption(f"Modelo: {type(FINAL_STEP).__name__} · Dataset: Iris (3 clases)")
 
+# ----------------------------------------------------------------------------
+# Inferencia: se delega 100 % en TU predecir_especies
+# ----------------------------------------------------------------------------
 if predict:
-    st.session_state["has_pred"] = True
+    input_data = {k: float(st.session_state[f]) for f, k in zip(FEATURES, MODEL_KEYS)}
+    try:
+        result = predecir_especies(input_data, pipeline, encoder)
+        st.session_state["pred"] = {"input": input_data, "result": result}
+        st.session_state["pred_error"] = None
+    except (FileNotFoundError, ValueError, TypeError) as err:
+        st.session_state["pred"] = None
+        st.session_state["pred_error"] = str(err)
 
+# Flor "en vivo" (sliders) para el gráfico de exploración
 x_new = pd.DataFrame([[st.session_state[f] for f in FEATURES]], columns=FEATURES)
 
 # ----------------------------------------------------------------------------
@@ -303,8 +379,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-tab_pred, tab_data, tab_lda, tab_perf, tab_proj = st.tabs(
-    ["🔮 Predicción",  "📊 Exploración", "🧠 Algoritmo LDA",
+tab_pred, tab_batch, tab_data, tab_lda, tab_perf, tab_proj = st.tabs(
+    ["🔮 Predicción", "📂 Predicción por lote", "📊 Exploración", "🧠 Algoritmo LDA",
      "📈 Rendimiento", "📘 Proyecto"]
 )
 
@@ -312,17 +388,22 @@ tab_pred, tab_data, tab_lda, tab_perf, tab_proj = st.tabs(
 # TAB 1: Predicción
 # ----------------------------------------------------------------------------
 with tab_pred:
-    if not st.session_state.get("has_pred"):
+    pred = st.session_state.get("pred")
+    if st.session_state.get("pred_error"):
+        st.error(f"No se pudo realizar la predicción: {st.session_state['pred_error']}")
+    elif not pred:
         st.info("👈 Ingresa las medidas en la barra lateral y presiona **Predecir especie**.")
     else:
-        proba = lda.predict_proba(x_new)[0]
-        idx = int(np.argmax(proba))
-        species = CLASSES[idx]
-        conf = proba[idx]
+        inp, result = pred["input"], pred["result"]
+        # Salida de TU función: {"prediction": ..., "probabilities_pct": {clase: %}}
+        probs = {norm(k): float(v) for k, v in result["probabilities_pct"].items()}
+        species = norm(result["prediction"])
+        conf = probs.get(species, max(probs.values())) / 100
+        info = SPECIES_INFO.get(species, GENERIC_INFO)
 
         # Alertas de calidad de la predicción
-        lo, hi = M["ranges"]
-        out = [LABELS_ES[f] for f in FEATURES if not (lo[f] <= x_new[f].iloc[0] <= hi[f])]
+        lo, hi = RANGES
+        out = [LABELS_ES[f] for f, k in zip(FEATURES, MODEL_KEYS) if not (lo[f] <= inp[k] <= hi[f])]
         if out:
             st.warning("Valores fuera del rango visto en entrenamiento: " + ", ".join(out)
                        + ". La predicción puede ser poco fiable (extrapolación).")
@@ -335,7 +416,6 @@ with tab_pred:
             st.metric("Confianza", f"{conf:.1%}")
             show_species_image(species)
         with c2:
-            info = SPECIES_INFO[species]
             st.subheader(f"Iris {species} {info['emoji']}")
             st.write(info["desc"])
             st.markdown("**Usos**")
@@ -344,35 +424,68 @@ with tab_pred:
             st.caption(HEALTH_NOTE)
         with c3:
             st.subheader("Probabilidades")
-            pdf = pd.DataFrame({"Especie": CLASSES, "Probabilidad": proba})
-            fig = px.bar(pdf, x="Probabilidad", y="Especie", orientation="h",
-                         color="Especie", color_discrete_map=COLORS, text=pdf["Probabilidad"].map("{:.1%}".format))
-            fig.update_layout(showlegend=False, xaxis_range=[0, 1], height=260,
+            pdf = pd.DataFrame({"Especie": list(probs), "Probabilidad (%)": list(probs.values())})
+            fig = px.bar(pdf, x="Probabilidad (%)", y="Especie", orientation="h", color="Especie",
+                         color_discrete_map=COLORS, text=pdf["Probabilidad (%)"].map("{:.1f}%".format))
+            fig.update_layout(showlegend=False, xaxis_range=[0, 100], height=260,
                               margin=dict(l=0, r=0, t=10, b=0))
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, **STRETCH)
 
         st.subheader("¿Dónde cae tu flor respecto al dataset?")
-        Z = lda.transform(df[FEATURES])
-        zdf = pd.DataFrame(Z, columns=["LD1", "LD2"]); zdf["Especie"] = df["species"]
-        zn = lda.transform(x_new)
-        fig2 = px.scatter(zdf, x="LD1", y="LD2", color="Especie", color_discrete_map=COLORS, opacity=0.7)
-        fig2.add_trace(go.Scatter(x=[zn[0, 0]], y=[zn[0, 1]], mode="markers", name="Tu flor",
-                                  marker=dict(size=18, symbol="star", color="black",
-                                              line=dict(width=2, color="white"))))
-        fig2.update_layout(height=420, margin=dict(l=0, r=0, t=10, b=0))
-        st.plotly_chart(fig2, use_container_width=True)
-        st.caption("Proyección de las 4 medidas a 2 ejes discriminantes (LD1, LD2). "
-                   "Cuanto más lejos está tu flor de las otras nubes, más segura es la predicción.")
+        Zref = reference_projection()
+        try:
+            if Zref is None:
+                raise ValueError("el pipeline no expone una proyección discriminante")
+            zn = project_2d([inp[k] for k in MODEL_KEYS])
+            zdf = pd.DataFrame(Zref[:, :2], columns=["LD1", "LD2"])
+            zdf["Especie"] = df["species"].to_numpy()
+            fig2 = px.scatter(zdf, x="LD1", y="LD2", color="Especie", color_discrete_map=COLORS, opacity=0.7)
+            fig2.add_trace(go.Scatter(x=[zn[0, 0]], y=[zn[0, 1]], mode="markers", name="Tu flor",
+                                      marker=dict(size=18, symbol="star", color="black",
+                                                  line=dict(width=2, color="white"))))
+            fig2.update_layout(height=420, margin=dict(l=0, r=0, t=10, b=0))
+            st.plotly_chart(fig2, **STRETCH)
+            st.caption("Proyección de las 4 medidas a 2 ejes discriminantes (LD1, LD2), calculada con "
+                       "los pasos de tu pipeline. Cuanto más lejos está tu flor de las otras nubes, "
+                       "más segura es la predicción.")
+        except Exception as err:
+            st.info(f"No se pudo dibujar la proyección LDA ({err}).")
 
         with st.expander("🎓 Explicación corta para un trainee"):
             st.write("LDA toma las 4 medidas y las 'aplasta' en 2 ejes elegidos para separar lo mejor "
                      "posible las 3 especies. Tu flor se ubica en ese mapa y el modelo calcula a qué "
                      "nube está más cerca: eso se traduce en las probabilidades que ves arriba.")
 
-
+# ----------------------------------------------------------------------------
+# TAB 2: Lote
+# ----------------------------------------------------------------------------
+with tab_batch:
+    st.subheader("Predicción por lote (CSV)")
+    st.write("Sube un CSV con las columnas: " + ", ".join(f"`{k}`" for k in MODEL_KEYS))
+    template = df[FEATURES].head(5).set_axis(MODEL_KEYS, axis=1).to_csv(index=False).encode()
+    st.download_button("⬇️ Descargar plantilla", template, "plantilla_iris.csv", "text/csv")
+    up = st.file_uploader("Archivo CSV", type="csv")
+    if up:
+        try:
+            bdf = pd.read_csv(up)
+            missing = [k for k in MODEL_KEYS if k not in bdf.columns]
+            if missing:
+                st.error(f"Faltan columnas: {missing}")
+            else:
+                preds, confs = [], []
+                for _, r in bdf.iterrows():  # misma función que la predicción individual
+                    res = predecir_especies({k: float(r[k]) for k in MODEL_KEYS}, pipeline, encoder)
+                    preds.append(norm(res["prediction"]))
+                    confs.append(round(max(res["probabilities_pct"].values()) / 100, 3))
+                bdf["predicción"], bdf["confianza"] = preds, confs
+                st.dataframe(bdf, **STRETCH)
+                st.download_button("⬇️ Descargar resultados", bdf.to_csv(index=False).encode(),
+                                   "resultados_iris.csv", "text/csv")
+        except (FileNotFoundError, ValueError, TypeError) as e:
+            st.error(f"No se pudo procesar el archivo: {e}")
 
 # ----------------------------------------------------------------------------
-# TAB 2: Exploración
+# TAB 3: Exploración
 # ----------------------------------------------------------------------------
 with tab_data:
     st.subheader("Exploración del dataset")
@@ -383,27 +496,28 @@ with tab_data:
                      labels=LABELS_ES | {"species": "Especie"})
     fig.add_trace(go.Scatter(x=x_new[xf], y=x_new[yf], mode="markers", name="Tu flor",
                              marker=dict(size=16, symbol="star", color="black")))
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, **STRETCH)
 
     c1, c2 = st.columns(2)
     with c1:
         st.markdown("**Distribución por variable**")
         vf = st.selectbox("Variable", FEATURES, format_func=LABELS_ES.get, key="vf")
         st.plotly_chart(px.box(df, x="species", y=vf, color="species", color_discrete_map=COLORS),
-                        use_container_width=True)
+                        **STRETCH)
     with c2:
         st.markdown("**Correlaciones**")
         st.plotly_chart(px.imshow(df[FEATURES].corr().round(2), text_auto=True,
                                   color_continuous_scale="RdBu_r", zmin=-1, zmax=1),
-                        use_container_width=True)
+                        **STRETCH)
     with st.expander("Ver datos y estadísticas"):
-        st.dataframe(df.drop(columns="target").describe().T, use_container_width=True)
+        st.dataframe(df.drop(columns="target").describe().T, **STRETCH)
 
 # ----------------------------------------------------------------------------
-# TAB 3: Algoritmo LDA
+# TAB 4: Algoritmo LDA
 # ----------------------------------------------------------------------------
 with tab_lda:
-    lda_cv = M["comparison"].loc[M["comparison"]["Modelo"] == "LDA", "Accuracy medio (CV)"].iloc[0]
+    lda_cv = (EVAL["comparison"].loc[EVAL["comparison"]["Modelo"] == LDA_NAME, "Accuracy medio (CV)"].iloc[0]
+              if EVAL else None)
 
     st.subheader("🧠 El algoritmo seleccionado: Análisis Discriminante Lineal (LDA)")
     st.success(
@@ -413,7 +527,7 @@ with tab_lda:
     )
 
     k1, k2, k3 = st.columns(3)
-    k1.metric("Precisión (validación cruzada)", f"{lda_cv:.1%}")
+    k1.metric("Precisión (validación cruzada)", f"{lda_cv:.1%}" if lda_cv is not None else "N/D")
     k2.metric("Tiempo de entrenamiento", "< 1 segundo")
     k3.metric("Entrega probabilidades", "Sí ✅")
 
@@ -433,7 +547,7 @@ with tab_lda:
     )
 
     st.markdown("### Míralo en acción")
-    st.plotly_chart(build_lda_animation(), use_container_width=True)
+    st.plotly_chart(build_lda_animation(), **STRETCH)
     st.caption(
         "Presiona ▶ Reproducir o mueve el control. Izquierda: la línea negra es el 'ángulo de mirada' "
         "y los puntos sobre ella son las flores vistas desde ahí. Derecha: qué tan separadas quedan las "
@@ -445,7 +559,7 @@ with tab_lda:
     s1, s2, s3, s4 = st.columns(4)
     with s1:
         st.markdown("**1️⃣ Aprende de ejemplos**")
-        st.caption("Recibe 120 flores ya identificadas, con sus 4 medidas y su especie.")
+        st.caption("Recibe muchas flores ya identificadas, con sus 4 medidas y su especie.")
     with s2:
         st.markdown("**2️⃣ Busca el mejor 'ángulo'**")
         st.caption("Combina las 4 medidas en 2 ejes nuevos donde las especies se ven más separadas.")
@@ -488,12 +602,13 @@ with tab_lda:
             "asume que cada clase sigue una distribución gaussiana con la misma covarianza y "
             "aplica la regla de Bayes para obtener las probabilidades."
         )
-        ev = lda.explained_variance_ratio_
-        fig = px.bar(x=["LD1", "LD2"], y=ev, text=[f"{v:.1%}" for v in ev],
-                     labels={"x": "Eje discriminante", "y": "Capacidad de separación"})
-        fig.update_layout(height=280)
-        st.plotly_chart(fig, use_container_width=True)
-        st.caption("LD1 concentra casi toda la capacidad de separar las especies.")
+        ev = getattr(FINAL_STEP, "explained_variance_ratio_", None)
+        if ev is not None:
+            fig = px.bar(x=["LD1", "LD2"][:len(ev)], y=ev, text=[f"{v:.1%}" for v in ev],
+                         labels={"x": "Eje discriminante", "y": "Capacidad de separación"})
+            fig.update_layout(height=280)
+            st.plotly_chart(fig, **STRETCH)
+            st.caption("LD1 concentra casi toda la capacidad de separar las especies.")
 
     with st.expander("🎓 Explicación corta para un trainee"):
         st.write(
@@ -503,39 +618,43 @@ with tab_lda:
         )
 
 # ----------------------------------------------------------------------------
-# TAB 4: Rendimiento
+# TAB 5: Rendimiento
 # ----------------------------------------------------------------------------
 with tab_perf:
-    st.subheader("Rendimiento del modelo (hold-out 20 %)")
-    acc = accuracy_score(M["y_te"], M["y_pred"])
-    k1, k2, k3 = st.columns(3)
-    k1.metric("Accuracy (test)", f"{acc:.1%}")
-    k2.metric("Muestras de test", len(M["y_te"]))
-    k3.metric("Mejor modelo (CV)", M["comparison"].iloc[0]["Modelo"])
+    st.subheader("Rendimiento del modelo (validación cruzada de 5 folds)")
+    if EVAL is None:
+        st.warning(f"No se pudo calcular la evaluación: {EVAL_ERR}")
+    else:
+        y_true, y_pred = EVAL["y_true"], EVAL["y_pred"]
+        comp = EVAL["comparison"]
+        k1, k2, k3 = st.columns(3)
+        k1.metric("Accuracy (CV, tu pipeline)", f"{accuracy_score(y_true, y_pred):.1%}")
+        k2.metric("Predicciones evaluadas", len(y_true))
+        k3.metric("Mejor modelo (CV)", comp.iloc[0]["Modelo"])
 
-    c1, c2 = st.columns(2)
-    with c1:
-        cm = confusion_matrix(M["y_te"], M["y_pred"])
-        st.plotly_chart(px.imshow(cm, x=CLASSES, y=CLASSES, text_auto=True,
-                                  color_continuous_scale="Purples",
-                                  labels=dict(x="Predicho", y="Real"), title="Matriz de confusión"),
-                        use_container_width=True)
-    with c2:
-        rep = pd.DataFrame(classification_report(M["y_te"], M["y_pred"], target_names=CLASSES,
-                                                 output_dict=True)).T.round(3)
-        st.markdown("**Precision / Recall / F1**")
-        st.dataframe(rep, use_container_width=True)
+        c1, c2 = st.columns(2)
+        with c1:
+            cm = confusion_matrix(y_true, y_pred, labels=CLASSES)
+            st.plotly_chart(px.imshow(cm, x=CLASSES, y=CLASSES, text_auto=True,
+                                      color_continuous_scale="Purples",
+                                      labels=dict(x="Predicho", y="Real"), title="Matriz de confusión"),
+                            **STRETCH)
+        with c2:
+            rep = pd.DataFrame(classification_report(y_true, y_pred, labels=CLASSES,
+                                                     output_dict=True)).T.round(3)
+            st.markdown("**Precision / Recall / F1**")
+            st.dataframe(rep, **STRETCH)
 
-    st.markdown("**Comparación contra otros modelos (validación cruzada, 5 folds)**")
-    comp = M["comparison"]
-    st.plotly_chart(px.bar(comp, x="Modelo", y="Accuracy medio (CV)", error_y="Desv. estándar",
-                           text=comp["Accuracy medio (CV)"].map("{:.1%}".format)).update_yaxes(range=[0.8, 1.0]),
-                    use_container_width=True)
-    st.caption("Iris es un dataset pequeño y 'fácil': con 30 muestras de test, un solo error "
-               "mueve el accuracy ~3 puntos. Por eso usamos también validación cruzada.")
+        st.markdown("**Comparación contra otros modelos (mismo esquema de validación)**")
+        st.plotly_chart(px.bar(comp, x="Modelo", y="Accuracy medio (CV)", error_y="Desv. estándar",
+                               text=comp["Accuracy medio (CV)"].map("{:.1%}".format)).update_yaxes(range=[0.8, 1.0]),
+                        **STRETCH)
+        st.caption("Las métricas se calculan reentrenando copias de tu pipeline en cada fold, de modo que "
+                   "ninguna flor se evalúa con un modelo que ya la vio. Iris es un dataset pequeño: "
+                   "usamos validación cruzada para que un solo error no distorsione el resultado.")
 
 # ----------------------------------------------------------------------------
-# TAB 5: Proyecto
+# TAB 6: Proyecto
 # ----------------------------------------------------------------------------
 with tab_proj:
     st.subheader("Descripción del proyecto")
@@ -546,19 +665,20 @@ with tab_proj:
 
         **Dataset:** Iris de Fisher (1936): 150 muestras, 50 por clase, 4 variables numéricas.
 
-        **Pipeline:** carga → exploración → split estratificado 80/20 → entrenamiento de LDA →
-        evaluación (hold-out + CV) → comparación con otros modelos → despliegue en Streamlit.
+        **Pipeline:** carga → exploración → entrenamiento del pipeline → evaluación → empaquetado de
+        artefactos (`predict.py`) → despliegue en Streamlit.
 
         **Stack:** Python · scikit-learn · pandas · Plotly · Streamlit.
         """
     )
+    steps_txt = " → ".join(type(s).__name__ for _, s in getattr(pipeline, "steps", [("m", pipeline)]))
     c1, c2 = st.columns(2)
     with c1:
         st.markdown("**Model card**")
         st.table(pd.DataFrame({
-            "Campo": ["Modelo", "Tipo de tarea", "Entradas", "Salidas", "Datos de entrenamiento"],
-            "Detalle": ["LinearDiscriminantAnalysis (sklearn)", "Clasificación multiclase",
-                        "4 medidas en cm", "Clase + probabilidades", "120 muestras (80 %)"],
+            "Campo": ["Modelo", "Pasos del pipeline", "Tipo de tarea", "Entradas", "Salidas"],
+            "Detalle": [type(FINAL_STEP).__name__, steps_txt, "Clasificación multiclase",
+                        "4 medidas en cm", "Especie + probabilidades (%)"],
         }).set_index("Campo"))
     with c2:
         st.markdown("**Limitaciones y uso responsable**")
@@ -570,4 +690,4 @@ with tab_proj:
 
     with st.expander("🎓 Explicación corta para un trainee"):
         st.write("Iris es el 'Hola mundo' del ML. Lo importante de esta demo no es la flor, "
-                 "sino ver el flujo completo: datos → modelo → evaluación → app usable.")
+                 "sino ver el flujo completo: datos → modelo entrenado → función de predicción → app usable.")
