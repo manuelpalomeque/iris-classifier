@@ -22,6 +22,8 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
+from src.predict import load_artifacts, predict_species
+
 # ----------------------------------------------------------------------------
 # Configuración general
 # ----------------------------------------------------------------------------
