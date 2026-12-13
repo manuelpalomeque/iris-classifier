@@ -5,7 +5,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 from packaging.version import Version
-from predict import cargar_artefactos, predecir_especies
+from src.predict import cargar_artefactos, predecir_especies
 
 
 # Configuración de la aplicación
