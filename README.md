@@ -14,6 +14,9 @@ El proyecto incluye una aplicación interactiva desarrollada con Streamlit que p
 
 ## 1. Demo del proyecto
 
+![Demo1](assets/Demo.gif)
+
+
 La aplicación permite ingresar las cuatro mediciones de una flor y obtener:
 
 - Especie predicha por el modelo.
@@ -281,7 +284,7 @@ Como posibles líneas de evolución se consideran:
 
 ## 13. Autor
 
-**Manuel Palomeque**
+**Jonathan Manuel Palomeque**
 
 Proyecto desarrollado como parte de un portfolio de Machine Learning y Data Science.
 
