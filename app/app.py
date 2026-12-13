@@ -8,13 +8,11 @@ from packaging.version import Version
 from predict import cargar_artefactos, predecir_especies
 
 
-# --------------------------------------------------
-# 1. Configuración de la aplicación
+# Configuración de la aplicación
 # --------------------------------------------------
 
 st.set_page_config(
-    page_title="Iris Species Classifier",
-    page_icon="🌸",
+    page_title="Clasificador de Flores de Iris",
     layout="wide"
 )
 
@@ -50,22 +48,19 @@ CAMPOS = {
 
 # Ejemplos para cargar en el formulario con un clic
 PRESETS = {
-    "— Manual —": None,
-    "Ejemplo típico: setosa": (5.0, 3.4, 1.5, 0.2),
-    "Ejemplo típico: versicolor": (5.9, 2.8, 4.3, 1.3),
-    "Ejemplo típico: virginica": (6.6, 3.0, 5.6, 2.0),
-    "Caso difícil (zona de solape)": (6.0, 2.9, 4.9, 1.6),
+    "Ingreso de valores manuales": None,
+    "Ejemplo de flor setosa": (5.0, 3.4, 1.5, 0.2),
+    "Ejemplo de flor versicolor": (5.9, 2.8, 4.3, 1.3),
+    "Ejemplo de flor virginica": (6.6, 3.0, 5.6, 2.0),
+
 }
 
 COLORS = {"setosa": "#4C9F70", "versicolor": "#3D7EDB", "virginica": "#9B59B6"}
 
 SPECIES_INFO = {
     "setosa": {
-        "emoji": "🌿",
         "desc": (
-            "Iris setosa es la especie más fácil de distinguir: tiene pétalos "
-            "muy pequeños y sépalos relativamente anchos. Es resistente al frío "
-            "y crece en zonas húmedas del norte de Asia, Alaska y Canadá."
+            "Iris setosa es la especie más fácil de distinguir: tiene pétalos muy pequeños y sépalos relativamente anchos. Es resistente al frío y crece en zonas húmedas del norte de Asia, Alaska y Canadá."
         ),
         "usos": [
             "Ornamental: muy usada en jardinería por su resistencia al frío.",
@@ -75,11 +70,8 @@ SPECIES_INFO = {
         ],
     },
     "versicolor": {
-        "emoji": "💙",
         "desc": (
-            "Iris versicolor (lirio azul) es nativa del este de Norteamérica y "
-            "crece en pantanos y orillas. Sus medidas están entre setosa y "
-            "virginica, y se solapa un poco con esta última."
+            "Iris versicolor (lirio azul) es nativa del este de Norteamérica y crece en pantanos y orillas. Sus medidas están entre setosa y virginica, y se solapa un poco con esta última."
         ),
         "usos": [
             "Medicina tradicional: el rizoma fue usado históricamente como "
@@ -89,10 +81,8 @@ SPECIES_INFO = {
         ],
     },
     "virginica": {
-        "emoji": "💜",
         "desc": (
-            "Iris virginica es la de mayor tamaño del trío, con pétalos y "
-            "sépalos largos. Habita humedales del este de Estados Unidos."
+            "Iris virginica es la de mayor tamaño del trío, con pétalos y sépalos largos. Habita humedales del este de Estados Unidos."
         ),
         "usos": [
             "Ornamental: apreciada por sus flores grandes y violáceas.",
@@ -101,12 +91,9 @@ SPECIES_INFO = {
         ],
     },
 }
-GENERIC_INFO = {"emoji": "🌸", "desc": "Especie sin ficha descriptiva en esta demo.",
+GENERIC_INFO = {"desc": "Especie sin ficha descriptiva en esta demo.",
                 "usos": ["Sin información disponible."]}
-HEALTH_NOTE = (
-    "⚠️ Información de carácter cultural y divulgativo. Muchas partes de los "
-    "iris son tóxicas: no es consejo médico ni una recomendación de consumo."
-)
+
 
 
 def norm(nombre) -> str:
@@ -115,19 +102,15 @@ def norm(nombre) -> str:
 
 
 def mostrar_imagen(especie: str):
-    """Muestra assets/<especie>.jpg si existe; si no, un emoji como respaldo."""
+    """Muestra assets/<especie>.jpg si existe; si no, un aviso de respaldo."""
     ruta = os.path.join("assets", f"{especie}.jpg")
     if os.path.exists(ruta):
         st.image(ruta, caption=f"Iris {especie}", **STRETCH)
     else:
-        emoji = SPECIES_INFO.get(especie, GENERIC_INFO)["emoji"]
-        st.markdown(
-            f"<div style='font-size:6rem;text-align:center'>{emoji}</div>",
-            unsafe_allow_html=True
-        )
+        st.info(f"Imagen no disponible para Iris {especie}.")
         st.caption("Agregá assets/<especie>.jpg para mostrar una foto real.")
-        
-        
+
+
 @st.cache_data
 def cargar_metricas():
     """Carga las métricas de evaluación del modelo."""
@@ -148,26 +131,25 @@ def cargar_metricas():
 
 
 # --------------------------------------------------
-# 2. Cargar artefactos
+# Cargar artefactos
 # --------------------------------------------------
 
 @st.cache_resource
 def get_model():
     """
-    Carga el pipeline y el encoder una sola vez.
-    Streamlit reutiliza los objetos entre interacciones.
+    Carga el pipeline y el encoder una sola vez. Streamlit reutiliza los objetos entre interacciones.
     """
     return cargar_artefactos()
 
 
 # --------------------------------------------------
-# 3. Interfaz principal
+# Interfaz principal
 # --------------------------------------------------
 
 st.markdown(
     """
     <div class="hero">
-      <h1>🌸 Iris Species Classifier</h1>
+      <h1>Clasificador de Flores de Iris</h1>
       <p>Clasificación multiclase con Machine Learning: predice la especie de una flor Iris
       a partir de sus características morfológicas.</p>
     </div>
@@ -175,13 +157,13 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-tab_pred, tab_lda, tab_info = st.tabs(
-    ["🔮 Predicción", "🧠 Algoritmo LDA", "📘 Proyecto y modelo"]
+tab_pred, tab_info, tab_lda = st.tabs(
+    ["Predicción", "Proyecto y modelo", "Algoritmo LDA"]
 )
 
 
 # --------------------------------------------------
-# 4. Formulario de entrada
+# Formulario de entrada
 # --------------------------------------------------
 
 # Valores iniciales (se guardan en session_state para poder cargar ejemplos)
@@ -201,8 +183,7 @@ with tab_pred:
     st.subheader("Características de la flor")
 
     st.write(
-        "Ingresá las cuatro medidas en centímetros para "
-        "obtener una predicción."
+        "Por favor, ingresá las cuatro medidas en centímetros para obtener una predicción."
     )
 
     st.selectbox(
@@ -247,13 +228,13 @@ with tab_pred:
             )
 
         submitted = st.form_submit_button(
-            "🔮 Predecir especie",
+            "Predecir especie",
             type="primary",
             **STRETCH
         )
 
     # --------------------------------------------------
-    # 5. Inferencia y visualización
+    # Inferencia y visualización
     # --------------------------------------------------
 
     if submitted:
@@ -290,22 +271,6 @@ with tab_pred:
                 f"Especie predicha: {result['prediction']}"
             )
 
-            # Avisos de calidad de la predicción
-            fuera = [
-                CAMPOS[k][0] for k in CAMPOS
-                if not (CAMPOS[k][2][0] <= input_data[k] <= CAMPOS[k][2][1])
-            ]
-            if fuera:
-                st.warning(
-                    "Valores fuera del rango del dataset de entrenamiento: "
-                    + ", ".join(fuera)
-                    + ". El valor está fuera del rango observado en el dataset de referencia"
-                )
-            if Probabilidad < 80:
-                st.warning(
-                    f"Probabilidad moderada ({Probabilidad:.0f}%): la flor está en una "
-                    "zona de solape entre especies."
-                )
 
             c1, c2, c3 = st.columns([1, 1.3, 1.5])
 
@@ -318,12 +283,11 @@ with tab_pred:
                 mostrar_imagen(especie)
 
             with c2:
-                st.subheader(f"Iris {especie} {info['emoji']}")
+                st.subheader(f"Iris {especie} ")
                 st.write(info["desc"])
                 st.markdown("**Usos**")
                 for uso in info["usos"]:
                     st.markdown(f"- {uso}")
-                st.caption(HEALTH_NOTE)
 
             with c3:
                 df_probabilities = pd.DataFrame({
@@ -361,37 +325,32 @@ with tab_pred:
 
 
 # --------------------------------------------------
-# 6. Algoritmo LDA
+# Sección Algoritmo LDA
 # --------------------------------------------------
 
 
 with tab_lda:
 
-    st.title("¿Cómo funciona el algoritmo LDA?")
+    st.subheader("¿Cómo funciona el algoritmo LDA?")
     st.markdown(
         """
-        El **Análisis Discriminante Lineal (LDA)** es un algoritmo de
-        aprendizaje supervisado utilizado para problemas de clasificación.
+        El **Análisis Discriminante Lineal (LDA)** es un algoritmo de aprendizaje supervisado utilizado para problemas de clasificación.
 
-        Su objetivo es encontrar una regla de decisión que permita
-        distinguir observaciones pertenecientes a diferentes clases.
-        En este proyecto, se utiliza para clasificar flores de Iris
-        a partir de sus cuatro mediciones.
+        Su objetivo es encontrar una regla de decisión que permita distinguir observaciones pertenecientes a diferentes clases.
+        En este proyecto, se utiliza para clasificar flores de Iris a partir de sus cuatro mediciones.
         """
     )
 
     st.divider()
 
-    # ---------------------------------------------------------
-    # 1. Pipeline del modelo
+    # Pipeline del modelo
     # ---------------------------------------------------------
 
-    st.subheader("1. Arquitectura del modelo")
+    st.subheader("Arquitectura del modelo")
 
     st.markdown(
         """
-        El modelo implementado utiliza un pipeline compuesto por dos etapas:
-        estandarización de variables y clasificación mediante LDA.
+        El modelo implementado utiliza un pipeline compuesto por dos etapas: **estandarización de variables y clasificación mediante LDA**.
         """
     )
 
@@ -411,14 +370,12 @@ Pipeline([
     col1, col2 = st.columns(2)
 
     with col1:
-        st.markdown("### 1. StandardScaler")
+        st.markdown("###  StandardScaler")
         st.markdown(
             """
-            Estandariza las cuatro variables para que tengan una escala
-            comparable.
+            Estandariza las cuatro variables para que tengan una escala comparable.
 
             Para cada variable calcula:
-
             - Media de los datos de entrenamiento.
             - Desviación estándar de los datos de entrenamiento.
 
@@ -427,36 +384,29 @@ Pipeline([
         )
 
     with col2:
-        st.markdown("### 2. Linear Discriminant Analysis")
+        st.markdown("### Linear Discriminant Analysis")
         st.markdown(
             """
-            Recibe las variables estandarizadas y aprende una función
-            discriminante para distinguir las tres especies.
+            Recibe las variables estandarizadas y aprende una función discriminante para distinguir las tres especies.
 
-            Durante la predicción estima la probabilidad de pertenencia
-            a cada clase y selecciona la clase con mayor probabilidad
-            estimada.
+            Durante la predicción estima la probabilidad de pertenencia a cada clase y selecciona la clase con mayor probabilidad estimada.
             """
         )
 
     st.info(
-        "El escalador se ajusta durante el entrenamiento. "
-        "En producción se reutilizan esos mismos parámetros: "
-        "no se vuelve a entrenar ni a ajustar el escalador."
+        "El escalador se ajusta durante el entrenamiento. En producción se reutilizan esos mismos parámetros: no se vuelve a entrenar ni a ajustar el escalador."
     )
 
     st.divider()
 
-    # ---------------------------------------------------------
-    # 2. Variables de entrada
+    # Variables de entrada
     # ---------------------------------------------------------
 
-    st.subheader("2. Variables utilizadas")
+    st.subheader("Variables utilizadas")
 
     st.markdown(
         """
-        El clasificador utiliza cuatro características morfológicas
-        de cada flor:
+        El clasificador utiliza cuatro características morfológicas de cada flor:
         """
     )
 
@@ -476,24 +426,20 @@ Pipeline([
 
     st.markdown(
         """
-        Estas mediciones permiten representar cada observación mediante
-        un vector de cuatro dimensiones. El algoritmo utiliza ese vector
-        para determinar a qué especie pertenece la flor.
+        Estas mediciones permiten representar cada observación mediante un vector de cuatro dimensiones. El algoritmo utiliza ese vector para determinar a qué especie pertenece la flor.
         """
     )
 
     st.divider()
 
-    # ---------------------------------------------------------
-    # 3. ¿Cómo aprende LDA?
+    # Cómo aprende LDA?
     # ---------------------------------------------------------
 
-    st.subheader("3. ¿Cómo aprende LDA a separar las clases?")
+    st.subheader(" ¿Cómo aprende LDA a separar las clases?")
 
     st.markdown(
         """
-        LDA construye funciones discriminantes a partir de las
-        características de las observaciones y sus etiquetas.
+        LDA construye funciones discriminantes a partir de las características de las observaciones y sus etiquetas.
 
         Para ello, utiliza información estadística de cada clase:
         """
@@ -505,8 +451,7 @@ Pipeline([
         st.markdown("**Distribución dentro de cada clase**")
         st.markdown(
             """
-            Analiza cómo se distribuyen las mediciones de las flores
-            pertenecientes a una misma especie.
+            Analiza cómo se distribuyen las mediciones de las flores pertenecientes a una misma especie.
             """
         )
 
@@ -514,36 +459,29 @@ Pipeline([
         st.markdown("**Diferencias entre clases**")
         st.markdown(
             """
-            Busca una regla de clasificación que permita distinguir
-            las especies considerando las diferencias entre sus
-            distribuciones.
+            Busca una regla de clasificación que permita distinguir las especies considerando las diferencias entre sus distribuciones.
             """
         )
 
     with st.expander("Supuestos estadísticos de LDA"):
         st.markdown(
             """
-            El modelo clásico de LDA se basa principalmente en estos
-            supuestos:
+            El modelo clásico de LDA se basa principalmente en estos supuestos:
 
-            - Las variables siguen una distribución aproximadamente
-              normal multivariada dentro de cada clase.
+            - Las variables siguen una distribución aproximadamente normal multivariada dentro de cada clase.
             - Las clases comparten una matriz de covarianza.
             - Las observaciones son independientes.
 
-            Estos supuestos describen el modelo estadístico. En la
-            práctica, su cumplimiento exacto no es un requisito para
-            ejecutar el algoritmo, aunque puede influir en su rendimiento.
+            Estos supuestos describen el modelo estadístico. En la práctica, su cumplimiento exacto no es un requisito para ejecutar el algoritmo, aunque puede influir en su rendimiento.
             """
         )
 
     st.divider()
 
-    # ---------------------------------------------------------
-    # 4. Hiperparámetros del modelo final
+    # Hiperparámetros del modelo final
     # ---------------------------------------------------------
 
-    st.subheader("4. Hiperparámetros seleccionados")
+    st.subheader("Hiperparámetros seleccionados")
 
     col1, col2 = st.columns(2)
 
@@ -551,11 +489,9 @@ Pipeline([
         st.markdown("### Solver: `lsqr`")
         st.markdown(
             """
-            Utiliza un procedimiento basado en mínimos cuadrados
-            para calcular la solución discriminante.
+            Utiliza un procedimiento basado en mínimos cuadrados para calcular la solución discriminante.
 
-            Es compatible con el parámetro `shrinkage` y permite
-            realizar clasificación.
+            Es compatible con el parámetro `shrinkage` y permite realizar clasificación.
             """
         )
 
@@ -563,32 +499,26 @@ Pipeline([
         st.markdown("### Shrinkage: `0.5`")
         st.markdown(
             """
-            Aplica regularización a la estimación de la matriz
-            de covarianza compartida.
+            Aplica regularización a la estimación de la matriz de covarianza compartida.
 
-            El valor 0.5 controla la intensidad de esta regularización.
-            Su objetivo es obtener una estimación más estable de la
-            covarianza.
+            El valor 0.5 controla la intensidad de esta regularización. Su objetivo es obtener una estimación más estable de la covarianza.
             """
         )
 
-    st.caption(
-        "Estos son los hiperparámetros del pipeline seleccionado "
-        "mediante la búsqueda de hiperparámetros."
+    st.markdown(
+        "Estos son los hiperparámetros del pipeline seleccionado mediante la búsqueda de hiperparámetros."
     )
 
     st.divider()
 
-    # ---------------------------------------------------------
-    # 5. Proceso de predicción
+    # Proceso de predicción
     # ---------------------------------------------------------
 
-    st.subheader("5. ¿Cómo se realiza una predicción?")
+    st.subheader("¿Cómo se realiza una predicción?")
 
     st.markdown(
         """
-        Cuando un usuario ingresa las mediciones de una flor,
-        el sistema ejecuta el siguiente proceso:
+        Cuando un usuario ingresa las mediciones de una flor, el sistema ejecuta el siguiente proceso:
         """
     )
 
@@ -601,21 +531,17 @@ Pipeline([
         (
             "02",
             "Estandarización",
-            "StandardScaler transforma las mediciones utilizando "
-            "la media y la desviación estándar aprendidas durante "
-            "el entrenamiento."
+            "StandardScaler transforma las mediciones utilizando la media y la desviación estándar aprendidas durante el entrenamiento."
         ),
         (
             "03",
             "Clasificación",
-            "LDA calcula las puntuaciones discriminantes y estima "
-            "la probabilidad de pertenencia a cada especie."
+            "LDA calcula las puntuaciones discriminantes y estima la probabilidad de pertenencia a cada especie."
         ),
         (
             "04",
             "Resultado",
-            "El sistema selecciona la clase con mayor probabilidad "
-            "estimada y presenta el resultado."
+            "El sistema selecciona la clase con mayor probabilidad estimada y presenta el resultado."
         ),
     ]
 
@@ -630,85 +556,9 @@ Pipeline([
                 st.markdown(f"**{titulo}**")
                 st.write(descripcion)
 
-    st.warning(
-        "Las probabilidades mostradas son estimaciones del modelo. "
-        "No deben interpretarse automáticamente como niveles de "
-        "confianza calibrados, ya que no se realizó una evaluación "
-        "específica de calibración probabilística."
-    )
-
-    st.divider()
-
-    # ---------------------------------------------------------
-    # 6. Aclaración sobre la implementación
-    # ---------------------------------------------------------
-
-    st.subheader("6. Clasificación vs. reducción de dimensionalidad")
-
-    st.markdown(
-        """
-        LDA también se conoce por su capacidad de encontrar
-        combinaciones lineales de variables que permiten representar
-        las diferencias entre clases en un espacio de menor dimensión.
-
-        Sin embargo, es importante distinguir esa aplicación de la
-        implementación utilizada en este proyecto.
-        """
-    )
-
-    st.info(
-        """
-        **En este proyecto se utiliza LDA como clasificador.**
-
-        El modelo final utiliza `solver='lsqr'`, que no implementa
-        el método `transform()` de scikit-learn. Por lo tanto, esta
-        aplicación no realiza una proyección de las flores sobre los
-        ejes LD1 y LD2 ni genera un mapa discriminante.
-        """
-    )
-
-    with st.expander("Fundamento teórico: criterio de Fisher"):
-        st.markdown(
-            """
-            El criterio clásico de Fisher busca direcciones que
-            maximicen la separación entre clases y minimicen la
-            dispersión dentro de cada clase.
-            """
-        )
-
-        st.latex(
-            r"""
-            J(w) =
-            \frac{w^T S_B w}
-                 {w^T S_W w}
-            """
-        )
-
-        st.markdown(
-            """
-            Donde:
-
-            - **S_B:** matriz de dispersión entre clases.
-            - **S_W:** matriz de dispersión dentro de las clases.
-            - **w:** dirección discriminante.
-
-            Esta expresión representa el fundamento teórico clásico
-            de LDA. No significa que el pipeline de producción esté
-            calculando o mostrando una proyección LD1/LD2.
-            """
-        )
-
-    st.divider()
-
-    st.caption(
-        "Modelo utilizado: StandardScaler + LinearDiscriminantAnalysis "
-        "(solver='lsqr', shrinkage=0.5)."
-    )
-
-    
 
 # --------------------------------------------------
-# 7. Información del modelo y del proyecto
+# Sección Información del modelo y del proyecto
 # --------------------------------------------------
 
 with tab_info:
@@ -717,15 +567,11 @@ with tab_info:
 
     st.markdown(
         """
-        **Objetivo:** clasificar flores Iris en *setosa*, *versicolor* o *virginica*
-        a partir de 4 medidas morfológicas.
+        **Objetivo:** clasificar flores Iris en *setosa*, *versicolor* o *virginica* a partir de 4 medidas morfológicas.
 
         **Dataset:** Iris de Fisher (1936): 150 muestras, 50 por clase, 4 variables numéricas.
 
-        **Flujo del proyecto:** entrenamiento del pipeline → empaquetado de artefactos
-        (`predict.py`) → aplicación web en Streamlit.
-
-        **Stack:** Python · scikit-learn · pandas · Plotly · Streamlit.
+        **Flujo del proyecto:** entrenamiento del pipeline → empaquetado de artefactos (`predict.py`) → aplicación web en Streamlit.
         """
     )
 
@@ -733,10 +579,10 @@ with tab_info:
 
         st.markdown(
             """
-            **Algoritmo:** Linear Discriminant Analysis (LDA)
+            **Algoritmo:** *Linear Discriminant Analysis (LDA)*
 
             **Pipeline:** StandardScaler + LDA
-            
+
             **Solver:** lsrq
 
             **Tipo de problema:** Clasificación multiclase
@@ -749,13 +595,6 @@ with tab_info:
             """
         )
 
-    st.markdown("**Limitaciones y uso responsable**")
-    st.markdown(
-        "- Solo conoce 3 especies: cualquier otra flor será forzada a una de ellas.\n"
-        "- Dataset pequeño y de laboratorio; no generaliza a fotos ni a otras poblaciones.\n"
-        "- Es una demo educativa, no una herramienta de identificación botánica."
-    )
-    
     metrics = cargar_metricas()
 
     if metrics is not None:
@@ -788,7 +627,7 @@ with tab_info:
         st.caption(
             f"IC 95% del Accuracy: {ci[0]:.2%} – {ci[1]:.2%}"
         )
-        
+
         st.subheader("Rendimiento por especie")
 
     per_class = test_metrics["per_class"]
@@ -819,13 +658,12 @@ with tab_info:
     st.dataframe(
         df_confusion,
         use_container_width=True
-)
+    )
 
 
 st.divider()
 
 
-
 st.caption(
-    "Proyecto de Machine Learning · Iris Classification"
+    "Jonathan Manuel Palomeque · Proyecto de Machine Learning"
 )
