@@ -364,82 +364,348 @@ with tab_pred:
 # 6. Algoritmo LDA
 # --------------------------------------------------
 
+
 with tab_lda:
 
-    st.subheader("El algoritmo seleccionado: Análisis Discriminante Lineal (LDA)")
+    st.title("¿Cómo funciona el algoritmo LDA?")
+    st.markdown(
+        """
+        El **Análisis Discriminante Lineal (LDA)** es un algoritmo de
+        aprendizaje supervisado utilizado para problemas de clasificación.
 
-    st.success(
-        "**LDA fue el algoritmo seleccionado para este proyecto.** Lo elegimos porque "
-        "logra una precisión excelente, es muy rápido y, sobre todo, se puede explicar "
-        "con claridad a cualquier persona."
+        Su objetivo es encontrar una regla de decisión que permita
+        distinguir observaciones pertenecientes a diferentes clases.
+        En este proyecto, se utiliza para clasificar flores de Iris
+        a partir de sus cuatro mediciones.
+        """
     )
 
-    st.markdown("### En una frase")
+    st.divider()
+
+    # ---------------------------------------------------------
+    # 1. Pipeline del modelo
+    # ---------------------------------------------------------
+
+    st.subheader("1. Arquitectura del modelo")
+
+    st.markdown(
+        """
+        El modelo implementado utiliza un pipeline compuesto por dos etapas:
+        estandarización de variables y clasificación mediante LDA.
+        """
+    )
+
+    st.code(
+        """
+Pipeline([
+    ('scaler', StandardScaler()),
+    ('classifier', LinearDiscriminantAnalysis(
+        solver='lsqr',
+        shrinkage=0.5
+    ))
+])
+        """,
+        language="python"
+    )
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.markdown("### 1. StandardScaler")
+        st.markdown(
+            """
+            Estandariza las cuatro variables para que tengan una escala
+            comparable.
+
+            Para cada variable calcula:
+
+            - Media de los datos de entrenamiento.
+            - Desviación estándar de los datos de entrenamiento.
+
+            Luego transforma los valores utilizando esos parámetros.
+            """
+        )
+
+    with col2:
+        st.markdown("### 2. Linear Discriminant Analysis")
+        st.markdown(
+            """
+            Recibe las variables estandarizadas y aprende una función
+            discriminante para distinguir las tres especies.
+
+            Durante la predicción estima la probabilidad de pertenencia
+            a cada clase y selecciona la clase con mayor probabilidad
+            estimada.
+            """
+        )
+
     st.info(
-        "LDA aprende **qué medidas distinguen a una especie de otra** y, con eso, "
-        "decide a cuál se parece más una flor nueva."
+        "El escalador se ajusta durante el entrenamiento. "
+        "En producción se reutilizan esos mismos parámetros: "
+        "no se vuelve a entrenar ni a ajustar el escalador."
     )
 
-    st.markdown("### Una analogía cotidiana")
-    st.write(
-        "Imaginá que un frutero mezcla manzanas, peras y naranjas y tenés que separarlas "
-        "mirando solo su tamaño y color. LDA hace algo parecido: encuentra la "
-        "**mejor forma de mirar los datos** para que cada grupo quede lo más separado "
-        "posible del resto. Después, cuando llega una flor nueva, la ubica en ese "
-        "'mapa' y revisa de qué grupo está más cerca."
-    )
+    st.divider()
 
-    st.markdown("### Cómo funciona, en 4 pasos")
-    s1, s2, s3, s4 = st.columns(4)
-    with s1:
-        st.markdown("**1️⃣ Aprende de ejemplos**")
-        st.caption("Recibe muchas flores ya identificadas, con sus 4 medidas y su especie.")
-    with s2:
-        st.markdown("**2️⃣ Busca el mejor 'ángulo'**")
-        st.caption("Combina las 4 medidas en 2 ejes nuevos donde las especies se ven más separadas.")
-    with s3:
-        st.markdown("**3️⃣ Ubica la flor nueva**")
-        st.caption("Coloca la flor que ingresás en ese mapa, junto a las demás.")
-    with s4:
-        st.markdown("**4️⃣ Decide y da su Probabilidad**")
-        st.caption("Elige la especie más cercana y calcula la probabilidad de cada una.")
+    # ---------------------------------------------------------
+    # 2. Variables de entrada
+    # ---------------------------------------------------------
 
-    st.markdown("### ¿Por qué lo elegimos?")
+    st.subheader("2. Variables utilizadas")
+
     st.markdown(
-        "- **Muy buen desempeño:** acierta casi siempre en este problema.\n"
-        "- **Fácil de explicar:** su lógica se puede visualizar y contar sin matemática.\n"
-        "- **Rápido y liviano:** se entrena al instante y no necesita mucha infraestructura.\n"
-        "- **Funciona con pocos datos:** Iris tiene solo 150 muestras.\n"
-        "- **Da probabilidades:** no solo dice 'es setosa', también dice con qué seguridad."
+        """
+        El clasificador utiliza cuatro características morfológicas
+        de cada flor:
+        """
     )
 
-    st.markdown("### Limitaciones (lo que hay que saber)")
+    variables = [
+        ("Longitud del sépalo", "longitud_sepalo"),
+        ("Ancho del sépalo", "ancho_sepalo"),
+        ("Longitud del pétalo", "longitud_petalo"),
+        ("Ancho del pétalo", "ancho_petalo"),
+    ]
+
+    cols = st.columns(4)
+
+    for col, (nombre, variable) in zip(cols, variables):
+        with col:
+            st.markdown(f"**{nombre}**")
+            st.caption(f"`{variable}`")
+
     st.markdown(
-        "- Solo traza **fronteras rectas** entre grupos.\n"
-        "- Funciona mejor cuando los datos de cada grupo son parecidos en forma y dispersión.\n"
-        "- Los valores extremos o muy raros pueden afectarlo."
+        """
+        Estas mediciones permiten representar cada observación mediante
+        un vector de cuatro dimensiones. El algoritmo utiliza ese vector
+        para determinar a qué especie pertenece la flor.
+        """
     )
 
-    with st.expander("🔬 Detalle técnico (opcional)"):
+    st.divider()
+
+    # ---------------------------------------------------------
+    # 3. ¿Cómo aprende LDA?
+    # ---------------------------------------------------------
+
+    st.subheader("3. ¿Cómo aprende LDA a separar las clases?")
+
+    st.markdown(
+        """
+        LDA construye funciones discriminantes a partir de las
+        características de las observaciones y sus etiquetas.
+
+        Para ello, utiliza información estadística de cada clase:
+        """
+    )
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.markdown("**Distribución dentro de cada clase**")
         st.markdown(
-            "LDA es un algoritmo **supervisado**. Busca las direcciones $w$ que maximizan la "
-            "separación **entre** clases ($S_B$) respecto a la dispersión **dentro** de cada "
-            "clase ($S_W$):"
-        )
-        st.latex(r"J(w)=\frac{w^{T}S_B\,w}{w^{T}S_W\,w}\quad\Rightarrow\quad S_W^{-1}S_B\,w=\lambda w")
-        st.markdown(
-            "Con $K$ clases se obtienen como máximo $K-1$ ejes (aquí, 2). Para clasificar, "
-            "asume que cada clase sigue una distribución gaussiana con la misma covarianza y "
-            "aplica la regla de Bayes para obtener las probabilidades."
+            """
+            Analiza cómo se distribuyen las mediciones de las flores
+            pertenecientes a una misma especie.
+            """
         )
 
-    with st.expander("🎓 Explicación corta para un trainee"):
-        st.write(
-            "LDA no 'memoriza' flores: aprende un mapa donde las 3 especies quedan separadas "
-            "y clasifica según la cercanía. Es un excelente primer modelo porque es simple, "
-            "rápido y te obliga a entender tus datos antes de usar algo más complejo."
+    with col2:
+        st.markdown("**Diferencias entre clases**")
+        st.markdown(
+            """
+            Busca una regla de clasificación que permita distinguir
+            las especies considerando las diferencias entre sus
+            distribuciones.
+            """
         )
 
+    with st.expander("Supuestos estadísticos de LDA"):
+        st.markdown(
+            """
+            El modelo clásico de LDA se basa principalmente en estos
+            supuestos:
+
+            - Las variables siguen una distribución aproximadamente
+              normal multivariada dentro de cada clase.
+            - Las clases comparten una matriz de covarianza.
+            - Las observaciones son independientes.
+
+            Estos supuestos describen el modelo estadístico. En la
+            práctica, su cumplimiento exacto no es un requisito para
+            ejecutar el algoritmo, aunque puede influir en su rendimiento.
+            """
+        )
+
+    st.divider()
+
+    # ---------------------------------------------------------
+    # 4. Hiperparámetros del modelo final
+    # ---------------------------------------------------------
+
+    st.subheader("4. Hiperparámetros seleccionados")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.markdown("### Solver: `lsqr`")
+        st.markdown(
+            """
+            Utiliza un procedimiento basado en mínimos cuadrados
+            para calcular la solución discriminante.
+
+            Es compatible con el parámetro `shrinkage` y permite
+            realizar clasificación.
+            """
+        )
+
+    with col2:
+        st.markdown("### Shrinkage: `0.5`")
+        st.markdown(
+            """
+            Aplica regularización a la estimación de la matriz
+            de covarianza compartida.
+
+            El valor 0.5 controla la intensidad de esta regularización.
+            Su objetivo es obtener una estimación más estable de la
+            covarianza.
+            """
+        )
+
+    st.caption(
+        "Estos son los hiperparámetros del pipeline seleccionado "
+        "mediante la búsqueda de hiperparámetros."
+    )
+
+    st.divider()
+
+    # ---------------------------------------------------------
+    # 5. Proceso de predicción
+    # ---------------------------------------------------------
+
+    st.subheader("5. ¿Cómo se realiza una predicción?")
+
+    st.markdown(
+        """
+        Cuando un usuario ingresa las mediciones de una flor,
+        el sistema ejecuta el siguiente proceso:
+        """
+    )
+
+    pasos = [
+        (
+            "01",
+            "Recepción de datos",
+            "Se reciben las cuatro mediciones ingresadas por el usuario."
+        ),
+        (
+            "02",
+            "Estandarización",
+            "StandardScaler transforma las mediciones utilizando "
+            "la media y la desviación estándar aprendidas durante "
+            "el entrenamiento."
+        ),
+        (
+            "03",
+            "Clasificación",
+            "LDA calcula las puntuaciones discriminantes y estima "
+            "la probabilidad de pertenencia a cada especie."
+        ),
+        (
+            "04",
+            "Resultado",
+            "El sistema selecciona la clase con mayor probabilidad "
+            "estimada y presenta el resultado."
+        ),
+    ]
+
+    for numero, titulo, descripcion in pasos:
+        with st.container(border=True):
+            col1, col2 = st.columns([0.12, 0.88])
+
+            with col1:
+                st.markdown(f"## {numero}")
+
+            with col2:
+                st.markdown(f"**{titulo}**")
+                st.write(descripcion)
+
+    st.warning(
+        "Las probabilidades mostradas son estimaciones del modelo. "
+        "No deben interpretarse automáticamente como niveles de "
+        "confianza calibrados, ya que no se realizó una evaluación "
+        "específica de calibración probabilística."
+    )
+
+    st.divider()
+
+    # ---------------------------------------------------------
+    # 6. Aclaración sobre la implementación
+    # ---------------------------------------------------------
+
+    st.subheader("6. Clasificación vs. reducción de dimensionalidad")
+
+    st.markdown(
+        """
+        LDA también se conoce por su capacidad de encontrar
+        combinaciones lineales de variables que permiten representar
+        las diferencias entre clases en un espacio de menor dimensión.
+
+        Sin embargo, es importante distinguir esa aplicación de la
+        implementación utilizada en este proyecto.
+        """
+    )
+
+    st.info(
+        """
+        **En este proyecto se utiliza LDA como clasificador.**
+
+        El modelo final utiliza `solver='lsqr'`, que no implementa
+        el método `transform()` de scikit-learn. Por lo tanto, esta
+        aplicación no realiza una proyección de las flores sobre los
+        ejes LD1 y LD2 ni genera un mapa discriminante.
+        """
+    )
+
+    with st.expander("Fundamento teórico: criterio de Fisher"):
+        st.markdown(
+            """
+            El criterio clásico de Fisher busca direcciones que
+            maximicen la separación entre clases y minimicen la
+            dispersión dentro de cada clase.
+            """
+        )
+
+        st.latex(
+            r"""
+            J(w) =
+            \frac{w^T S_B w}
+                 {w^T S_W w}
+            """
+        )
+
+        st.markdown(
+            """
+            Donde:
+
+            - **S_B:** matriz de dispersión entre clases.
+            - **S_W:** matriz de dispersión dentro de las clases.
+            - **w:** dirección discriminante.
+
+            Esta expresión representa el fundamento teórico clásico
+            de LDA. No significa que el pipeline de producción esté
+            calculando o mostrando una proyección LD1/LD2.
+            """
+        )
+
+    st.divider()
+
+    st.caption(
+        "Modelo utilizado: StandardScaler + LinearDiscriminantAnalysis "
+        "(solver='lsqr', shrinkage=0.5)."
+    )
+
+    
 
 # --------------------------------------------------
 # 7. Información del modelo y del proyecto
@@ -489,74 +755,76 @@ with tab_info:
         "- Dataset pequeño y de laboratorio; no generaliza a fotos ni a otras poblaciones.\n"
         "- Es una demo educativa, no una herramienta de identificación botánica."
     )
+    
+    metrics = cargar_metricas()
+
+    if metrics is not None:
+
+        st.subheader("Rendimiento del modelo")
+
+        # Métricas del conjunto de test
+        test_metrics = metrics["test"]
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Accuracy",
+            f"{test_metrics['accuracy']:.2%}"
+        )
+
+        col2.metric(
+            "F1 Macro",
+            f"{test_metrics['f1_macro']:.2%}"
+        )
+
+        col3.metric(
+            "Observaciones de test",
+            metrics["split"]["n_test"]
+        )
+
+        # Intervalo de confianza del accuracy
+        ci = test_metrics["accuracy_ci95"]
+
+        st.caption(
+            f"IC 95% del Accuracy: {ci[0]:.2%} – {ci[1]:.2%}"
+        )
+        
+        st.subheader("Rendimiento por especie")
+
+    per_class = test_metrics["per_class"]
+
+    df_per_class = pd.DataFrame(per_class).T
+
+    df_per_class = df_per_class.rename(columns={
+        "precision": "Precision",
+        "recall": "Recall",
+        "f1-score": "F1-Score"
+    })
+
+    st.dataframe(
+        (df_per_class * 100).round(2),
+        use_container_width=True
+    )
+
+    st.subheader("Matriz de confusión")
+
+    classes = metrics["data"]["classes"]
+
+    df_confusion = pd.DataFrame(
+        test_metrics["confusion_matrix"],
+        index=classes,
+        columns=classes
+    )
+
+    st.dataframe(
+        df_confusion,
+        use_container_width=True
+)
 
 
 st.divider()
 
-metrics = cargar_metricas()
 
-if metrics is not None:
-
-    st.subheader("Rendimiento del modelo")
-
-    # Métricas del conjunto de test
-    test_metrics = metrics["test"]
-
-    col1, col2, col3 = st.columns(3)
-
-    col1.metric(
-        "Accuracy",
-        f"{test_metrics['accuracy']:.2%}"
-    )
-
-    col2.metric(
-        "F1 Macro",
-        f"{test_metrics['f1_macro']:.2%}"
-    )
-
-    col3.metric(
-        "Observaciones de test",
-        metrics["split"]["n_test"]
-    )
-
-    # Intervalo de confianza del accuracy
-    ci = test_metrics["accuracy_ci95"]
-
-    st.caption(
-        f"IC 95% del Accuracy: {ci[0]:.2%} – {ci[1]:.2%}"
-    )
-    
-    st.subheader("Rendimiento por especie")
-
-per_class = test_metrics["per_class"]
-
-df_per_class = pd.DataFrame(per_class).T
-
-df_per_class = df_per_class.rename(columns={
-    "precision": "Precision",
-    "recall": "Recall",
-    "f1-score": "F1-Score"
-})
-
-st.dataframe(
-    (df_per_class * 100).round(2),
-    use_container_width=True
-)
-
-st.subheader("Matriz de confusión")
-
-classes = metrics["data"]["classes"]
-
-df_confusion = pd.DataFrame(
-    test_metrics["confusion_matrix"],
-    index=classes,
-    columns=classes
-)
-
-st.dataframe(
-    df_confusion,
-    use_container_width=True
-)
 
 st.caption(
     "Proyecto de Machine Learning · Iris Classification"
