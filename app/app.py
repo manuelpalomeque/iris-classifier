@@ -13,6 +13,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 # Incorporar la raíz del proyecto a las rutas de búsqueda de Python
 sys.path.insert(0, str(PROJECT_ROOT))
 
+# Ruta de métricas
+METRICS_PATH = PROJECT_ROOT / "models" / "metrics.json"
+
 from src.predict import cargar_artefactos, predecir_especies
 
 
@@ -124,7 +127,7 @@ def cargar_metricas():
     """Carga las métricas de evaluación del modelo."""
 
     try:
-        with open("models\metrics.json", "r", encoding="utf-8") as file:
+        with open(METRICS_PATH, "r", encoding="utf-8") as file:
             metrics = json.load(file)
 
         return metrics
