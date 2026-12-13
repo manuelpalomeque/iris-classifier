@@ -1,3 +1,4 @@
+import sys
 import os
 import json
 from pathlib import Path
@@ -5,6 +6,13 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 from packaging.version import Version
+
+# Obtener la raíz del proyecto
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+# Incorporar la raíz del proyecto a las rutas de búsqueda de Python
+sys.path.insert(0, str(PROJECT_ROOT))
+
 from src.predict import cargar_artefactos, predecir_especies
 
 
